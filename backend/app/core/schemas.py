@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, EmailStr
 
 
@@ -32,6 +34,18 @@ class UserOut(BaseModel):
     nom: str
     prenom: str
     actif: bool
+
+    class Config:
+        from_attributes = True
+
+
+class NotificationOut(BaseModel):
+    id: int
+    titre: str
+    message: str
+    lien: str | None = None
+    lu: bool
+    date: datetime
 
     class Config:
         from_attributes = True

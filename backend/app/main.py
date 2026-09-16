@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.auth_router import router as auth_router
 from app.core.config import settings
+from app.core.notifications_router import router as notifications_router
 from app.core.roles_router import router as roles_router
 from app.core.scheduler import start_scheduler
 from app.core.status_engine import router as history_router
@@ -30,6 +31,7 @@ app.add_middleware(
 app.include_router(auth_router, prefix="/auth", tags=["auth"])
 app.include_router(roles_router, prefix="/admin", tags=["admin"])
 app.include_router(history_router, prefix="/history", tags=["history"])
+app.include_router(notifications_router, prefix="/notifications", tags=["notifications"])
 app.include_router(documentaire_router, prefix="/documents", tags=["documentaire"])
 app.include_router(evenements_router, prefix="/events", tags=["evenements"])
 app.include_router(uploads_router, tags=["uploads"])

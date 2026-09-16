@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { LogOut, ShieldCheck } from "lucide-react";
 import { logout } from "@/lib/auth";
+import NotificationsBell from "@/components/NotificationsBell";
 
 export default function AppHeader({ title }: { title?: string }) {
   const router = useRouter();
@@ -28,6 +29,8 @@ export default function AppHeader({ title }: { title?: string }) {
           <ShieldCheck size={13} />
           Session active
         </div>
+
+        <NotificationsBell />
 
         <button className="app-header-logout" onClick={() => logout(router)}>
           <span className="app-header-logout-shine" />

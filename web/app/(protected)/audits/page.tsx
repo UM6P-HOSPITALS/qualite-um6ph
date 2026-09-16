@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import AppHeader from "@/components/AppHeader";
+import BackButton from "@/components/BackButton";
 
 interface Service {
   id: number;
@@ -170,6 +171,9 @@ export default function AuditsPage() {
   return (
     <>
       <AppHeader title="Programme d'audits" />
+      <div style={{ maxWidth: 700, margin: "1rem auto 0" }}>
+      <BackButton />
+      </div>
       <div style={{ maxWidth: 800, margin: "2rem auto", padding: "0 1rem" }}>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginBottom: "1.5rem", flexWrap: "wrap" }}>
   <Link href="/audits/dashboard">
