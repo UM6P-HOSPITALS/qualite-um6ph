@@ -3,21 +3,15 @@
 > next dev
 
  ⚠ Port 3000 is in use, trying 3001 instead.
- ⚠ Port 3001 is in use, trying 3002 instead.
- ⚠ Port 3002 is in use, trying 3003 instead.
- ⚠ Port 3003 is in use, trying 3004 instead.
- ⚠ Port 3004 is in use, trying 3005 instead.
- ⚠ Port 3005 is in use, trying 3006 instead.
   ▲ Next.js 14.2.15
-  - Local:        http://localhost:3006
+  - Local:        http://localhost:3001
 
  ✓ Starting...
- ✓ Ready in 24.1s
- ○ Compiling / ...
- ✓ Compiled / in 5.6s (442 modules)
- GET / 200 in 6933ms
+ ✓ Ready in 13.3s
  ○ Compiling /login ...
- ✓ Compiled /login in 1642ms (483 modules)
- GET /login 200 in 2056ms
- ✓ Compiled in 25.9s (257 modules)
- ✓ Compiled in 5.5s (243 modules)
+ ✓ Compiled /login in 23.5s (491 modules)
+ GET /login 200 in 24015ms
+ ○ Compiling /evenements/nouvelle-declaration ...
+ ✓ Compiled /evenements/nouvelle-declaration in 812ms (505 modules)
+ GET /evenements/nouvelle-declaration 200 in 1104ms
+ GET /evenements/nouvelle-declaration 200 in 80ms
