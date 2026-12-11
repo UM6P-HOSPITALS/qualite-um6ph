@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import AppHeader from "@/components/AppHeader";
+import BackButton from "@/components/BackButton";
+import { typeLabel } from "@/lib/documents";
 
 interface ApplicableDoc {
   id: number;
@@ -25,6 +27,9 @@ export default function ApplicablesPage() {
   return (
     <>
       <AppHeader title="Documents applicables" />
+      <div style={{ maxWidth: 700, margin: "1rem auto 0" }}>
+  <BackButton />
+</div>
       <div style={{ maxWidth: 800, margin: "2rem auto" }}>
         {error && <p className="error">{error}</p>}
         {documents.length === 0 && <p>Aucun document diffusé pour votre service.</p>}
@@ -33,7 +38,7 @@ export default function ApplicablesPage() {
           <div key={d.id} className="card" style={{ margin: "1rem auto" }}>
             <h3>{d.intitule}</h3>
             <p style={{ color: "#6b7280" }}>
-              {d.type_document} — {d.service_nom}
+              {typeLabel(d.type_document)} — {d.service_nom}
               {d.date_diffusion && ` — diffusé le ${new Date(d.date_diffusion).toLocaleDateString()}`}
             </p>
             <p>

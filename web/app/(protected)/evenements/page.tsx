@@ -90,6 +90,11 @@ export default function EvenementsListPage() {
             >
               {showCloture ? "Voir les actifs" : "Voir les clôturés"}
             </button>
+            <Link href="/evenements/mes-actions">
+              <button className="btn-primary" style={{ background: "#6b7280" }}>
+                Mes actions
+              </button>
+            </Link>
             <Link href="/evenements/dashboard">
               <button className="btn-primary" style={{ background: "#6b7280" }}>
                 Dashboard

@@ -3,16 +3,20 @@ rôle les permissions admin de base. À lancer UNE FOIS après avoir créé ton
 premier compte via POST /auth/register, pour débloquer l'accès aux
 endpoints /admin/* (protégés).
 
-Usage : python -m app.core.bootstrap_admin ton.email@um6p.ma
+Usage : python -m app.core.bootstrap_admin ton.email@um6p-hospitals.ma
 """
 
 import sys
 
 from app.core.database import SessionLocal
+from app.core.domaine import email_autorise, message_domaine
 from app.core.models import Permission, Role, User, UserRole
 
 
 def run(email: str):
+    if not email_autorise(email):
+        print(f"{email} : {message_domaine()}")
+        return
     db = SessionLocal()
     try:
         user = db.query(User).filter(User.email == email).first()
@@ -58,6 +62,6 @@ def run(email: str):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        print("Usage : python -m app.core.bootstrap_admin ton.email@um6p.ma")
+        print("Usage : python -m app.core.bootstrap_admin ton.email@um6p-hospitals.ma")
         sys.exit(1)
     run(sys.argv[1])

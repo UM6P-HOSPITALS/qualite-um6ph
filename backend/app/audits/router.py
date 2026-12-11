@@ -3,11 +3,6 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
-from app.core.models import Role, Service, User, UserRole
-from app.core.permissions import require_permission
-from app.core.security import get_current_user
-from app.core.status_engine import ObjectType, change_status, notify
 from app.audits.models import AuditAction, AuditFinding, AuditGrid, AuditGridCriteria, AuditProgram
 from app.audits.schemas import (
     AssignResponsableRequest,
@@ -24,13 +19,24 @@ from app.audits.schemas import (
     FindingCreate,
     FindingOut,
 )
+from app.core.database import get_db
+from app.core.domaine import check_email_autorise
+from app.core.models import Role, Service, User, UserRole
+from app.core.permissions import require_permission
+from app.core.security import get_current_user
+from app.core.status_engine import ObjectType, change_status, notify
 
 STATUTS_PROGRAMME_VALIDES = ("planifie", "en_cours", "realise")
 CLASSIFICATIONS_VALIDES = ("mineure", "majeure", "critique")
 STATUTS_AUDIT_ACTION_VALIDES = ("a_faire", "en_cours", "realisee")
+GRAVITES_VALIDES = ("mineur", "majeur", "grave")
 
 router = APIRouter()
 
+
+# =====================================================================
+# Fonctions utilitaires
+# =====================================================================
 
 def _program_to_out(program: AuditProgram) -> AuditProgramOut:
     return AuditProgramOut(
@@ -67,6 +73,38 @@ def _can_access_program(db: Session, program: AuditProgram, current_user: User) 
     return _is_qualite(db, current_user) or program.responsable_id == current_user.id
 
 
+def _finding_to_action_out(action: AuditAction) -> AuditActionOut:
+    return AuditActionOut(
+        id=action.id,
+        finding_id=action.finding_id,
+        description=action.description,
+        responsable_email=action.responsable.email,
+        echeance=action.echeance,
+        statut=action.statut,
+        date_creation=action.date_creation,
+    )
+
+
+def _grid_to_out(grid: AuditGrid, db: Session) -> AuditGridOut:
+    criteres = db.query(AuditGridCriteria).filter(AuditGridCriteria.grid_id == grid.id).all()
+    return AuditGridOut(
+        id=grid.id,
+        program_id=grid.program_id,
+        nom=grid.nom,
+        criteres=[{"id": c.id, "libelle": c.libelle, "ponderation": c.ponderation} for c in criteres],
+        date_creation=grid.date_creation,
+    )
+
+
+def _required_direction_roles_unused():
+    """Réservé — non utilisé dans ce module, gardé pour cohérence de style."""
+    return []
+
+
+# =====================================================================
+# Programmes d'audit
+# =====================================================================
+
 @router.get("/programs", response_model=list[AuditProgramOut])
 def list_programs(
     db: Session = Depends(get_db),
@@ -86,6 +124,7 @@ def list_programs(
 def create_program(
     payload: AuditProgramCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     _=Depends(require_permission("audits", "manage_programs")),
 ):
     if not payload.service_id and not payload.processus and not payload.thematique:
@@ -99,6 +138,7 @@ def create_program(
         if not service:
             raise HTTPException(status_code=404, detail="Service introuvable")
 
+    check_email_autorise(payload.responsable_email)
     responsable = db.query(User).filter(User.email == payload.responsable_email).first()
     if not responsable:
         raise HTTPException(status_code=404, detail=f"Utilisateur introuvable : {payload.responsable_email}")
@@ -121,8 +161,20 @@ def create_program(
     db.commit()
     db.refresh(program)
 
+    notify(
+        db,
+        user_id=responsable.id,
+        template_name="programme_audit_assigne",
+        context={"objet": f"{program.annee} — {program.service.nom if program.service else (program.processus or program.thematique)}"},
+        lien="/audits",
+    )
+
     return _program_to_out(program)
 
+
+# =====================================================================
+# Routes à chemin fixe — DOIVENT rester avant /programs/{program_id}
+# =====================================================================
 
 @router.get("/dashboard", response_model=DashboardAuditOut)
 def get_audit_dashboard(
@@ -181,6 +233,110 @@ def get_audit_dashboard(
     )
 
 
+@router.get("/export/excel")
+def export_excel(
+    db: Session = Depends(get_db),
+    _=Depends(require_permission("audits", "view_stats")),
+):
+    from io import BytesIO
+
+    from fastapi.responses import StreamingResponse
+    from openpyxl import Workbook
+
+    programs = db.query(AuditProgram).all()
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Programmes d'audit"
+    ws.append(["Année", "Cible", "Responsable", "Statut", "Début prévu", "Fin prévue"])
+
+    for p in programs:
+        cible = p.service.nom if p.service else (p.processus or p.thematique or "")
+        ws.append([
+            p.annee,
+            cible,
+            p.responsable.email,
+            p.statut,
+            p.date_debut_prevue.strftime("%Y-%m-%d"),
+            p.date_fin_prevue.strftime("%Y-%m-%d"),
+        ])
+
+    buffer = BytesIO()
+    wb.save(buffer)
+    buffer.seek(0)
+
+    return StreamingResponse(
+        buffer,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=programmes_audit.xlsx"},
+    )
+
+
+@router.get("/actions/mine", response_model=list[AuditActionOut])
+def list_my_audit_actions(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    actions = db.query(AuditAction).filter(AuditAction.responsable_id == current_user.id).all()
+    return [_finding_to_action_out(a) for a in actions]
+
+
+@router.patch("/actions/{action_id}/status", response_model=AuditActionOut)
+def update_audit_action_status(
+    action_id: int,
+    payload: AuditActionStatusUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    action = db.query(AuditAction).filter(AuditAction.id == action_id).first()
+    if not action:
+        raise HTTPException(status_code=404, detail="Action introuvable")
+
+    if action.responsable_id != current_user.id and not _is_qualite(db, current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="Seul le responsable de l'action ou le service Qualité peut modifier son statut",
+        )
+
+    if payload.statut not in STATUTS_AUDIT_ACTION_VALIDES:
+        raise HTTPException(status_code=400, detail=f"Statut invalide ({', '.join(STATUTS_AUDIT_ACTION_VALIDES)})")
+
+    action.statut = payload.statut
+    db.commit()
+    db.refresh(action)
+
+    return _finding_to_action_out(action)
+
+
+@router.post("/grids", response_model=AuditGridOut, status_code=201)
+def create_grid(
+    payload: AuditGridCreate,
+    db: Session = Depends(get_db),
+    _=Depends(require_permission("audits", "manage_programs")),
+):
+    program = db.query(AuditProgram).filter(AuditProgram.id == payload.program_id).first()
+    if not program:
+        raise HTTPException(status_code=404, detail="Programme introuvable")
+
+    if not payload.criteres:
+        raise HTTPException(status_code=400, detail="Au moins un critère est requis")
+
+    grid = AuditGrid(program_id=payload.program_id, nom=payload.nom)
+    db.add(grid)
+    db.commit()
+    db.refresh(grid)
+
+    for c in payload.criteres:
+        db.add(AuditGridCriteria(grid_id=grid.id, libelle=c.libelle, ponderation=c.ponderation))
+    db.commit()
+
+    return _grid_to_out(grid, db)
+
+
+# =====================================================================
+# Programme : détail, édition, responsable, clôture
+# =====================================================================
+
 @router.get("/programs/{program_id}", response_model=AuditProgramOut)
 def get_program(
     program_id: int,
@@ -232,6 +388,7 @@ def assign_responsable(
     if not program:
         raise HTTPException(status_code=404, detail="Programme introuvable")
 
+    check_email_autorise(payload.responsable_email)
     responsable = db.query(User).filter(User.email == payload.responsable_email).first()
     if not responsable:
         raise HTTPException(status_code=404, detail=f"Utilisateur introuvable : {payload.responsable_email}")
@@ -239,43 +396,53 @@ def assign_responsable(
     program.responsable_id = responsable.id
     db.commit()
     db.refresh(program)
+
+    notify(
+        db,
+        user_id=responsable.id,
+        template_name="programme_audit_assigne",
+        context={"objet": f"{program.annee} — {program.service.nom if program.service else (program.processus or program.thematique)}"},
+        lien="/audits",
+    )
+
     return _program_to_out(program)
 
 
-def _grid_to_out(grid: AuditGrid, db: Session) -> AuditGridOut:
-    criteres = db.query(AuditGridCriteria).filter(AuditGridCriteria.grid_id == grid.id).all()
-    return AuditGridOut(
-        id=grid.id,
-        program_id=grid.program_id,
-        nom=grid.nom,
-        criteres=[{"id": c.id, "libelle": c.libelle, "ponderation": c.ponderation} for c in criteres],
-        date_creation=grid.date_creation,
-    )
-
-
-@router.post("/grids", response_model=AuditGridOut, status_code=201)
-def create_grid(
-    payload: AuditGridCreate,
+@router.patch("/programs/{program_id}/close", response_model=AuditProgramOut)
+def close_audit_program(
+    program_id: int,
     db: Session = Depends(get_db),
     _=Depends(require_permission("audits", "manage_programs")),
 ):
-    program = db.query(AuditProgram).filter(AuditProgram.id == payload.program_id).first()
+    """Clôture l'audit : exige que toutes les non-conformités relevées
+    aient au moins une action corrective définie, puis verrouille le
+    rapport (plus aucune modification possible sur les grilles/constats)."""
+    program = db.query(AuditProgram).filter(AuditProgram.id == program_id).first()
     if not program:
         raise HTTPException(status_code=404, detail="Programme introuvable")
 
-    if not payload.criteres:
-        raise HTTPException(status_code=400, detail="Au moins un critère est requis")
+    grids = db.query(AuditGrid).filter(AuditGrid.program_id == program_id).all()
+    for grid in grids:
+        non_conformites = (
+            db.query(AuditFinding)
+            .filter(AuditFinding.grid_id == grid.id, AuditFinding.conforme == False)  # noqa: E712
+            .all()
+        )
+        for nc in non_conformites:
+            has_action = db.query(AuditAction).filter(AuditAction.finding_id == nc.id).first()
+            if not has_action:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Une action corrective est requise pour toutes les non-conformités avant clôture (constat #{nc.id} manquant)",
+                )
 
-    grid = AuditGrid(program_id=payload.program_id, nom=payload.nom)
-    db.add(grid)
+    program.statut = "realise"
+    program.rapport_verrouille = True
+    program.date_cloture = datetime.utcnow()
     db.commit()
-    db.refresh(grid)
+    db.refresh(program)
 
-    for c in payload.criteres:
-        db.add(AuditGridCriteria(grid_id=grid.id, libelle=c.libelle, ponderation=c.ponderation))
-    db.commit()
-
-    return _grid_to_out(grid, db)
+    return _program_to_out(program)
 
 
 @router.get("/programs/{program_id}/grids", response_model=list[AuditGridOut])
@@ -294,6 +461,80 @@ def list_grids_for_program(
     grids = db.query(AuditGrid).filter(AuditGrid.program_id == program_id).all()
     return [_grid_to_out(g, db) for g in grids]
 
+
+@router.get("/programs/{program_id}/report/pdf")
+def generate_report(
+    program_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from io import BytesIO
+
+    from fastapi.responses import StreamingResponse
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    program = db.query(AuditProgram).filter(AuditProgram.id == program_id).first()
+    if not program:
+        raise HTTPException(status_code=404, detail="Programme introuvable")
+
+    if not _can_access_program(db, program, current_user):
+        raise HTTPException(status_code=403, detail="Accès réservé à Qualité ou au responsable désigné")
+
+    grids = db.query(AuditGrid).filter(AuditGrid.program_id == program_id).all()
+
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4)
+    styles = getSampleStyleSheet()
+    cible = program.service.nom if program.service else (program.processus or program.thematique)
+    elements = [
+        Paragraph(f"Rapport d'audit — {cible} ({program.annee})", styles["Title"]),
+        Spacer(1, 12),
+        Paragraph(f"Statut : {program.statut}", styles["Normal"]),
+        Spacer(1, 12),
+    ]
+
+    for grid in grids:
+        elements.append(Paragraph(grid.nom, styles["Heading2"]))
+        criteres = db.query(AuditGridCriteria).filter(AuditGridCriteria.grid_id == grid.id).all()
+        findings = {f.criteria_id: f for f in db.query(AuditFinding).filter(AuditFinding.grid_id == grid.id).all()}
+
+        data = [["Critère", "Points", "Résultat", "Classification", "Observation"]]
+        for c in criteres:
+            f = findings.get(c.id)
+            data.append([
+                c.libelle,
+                str(c.ponderation),
+                "Conforme" if f and f.conforme else "Non conforme" if f else "Non évalué",
+                f.classification if f and f.classification else "-",
+                (f.observation[:60] if f and f.observation else "-"),
+            ])
+
+        table = Table(data, repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#00543f")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+        ]))
+        elements.append(table)
+        elements.append(Spacer(1, 20))
+
+    doc.build(elements)
+    buffer.seek(0)
+
+    return StreamingResponse(
+        buffer,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename=rapport_audit_{program_id}.pdf"},
+    )
+
+
+# =====================================================================
+# Grille : détail, constats
+# =====================================================================
 
 @router.get("/grids/{grid_id}", response_model=AuditGridOut)
 def get_grid(
@@ -444,71 +685,6 @@ def get_conformite(
     )
 
 
-def _finding_to_action_out(action: AuditAction) -> AuditActionOut:
-    return AuditActionOut(
-        id=action.id,
-        finding_id=action.finding_id,
-        description=action.description,
-        responsable_email=action.responsable.email,
-        echeance=action.echeance,
-        statut=action.statut,
-        date_creation=action.date_creation,
-    )
-
-
-@router.get("/actions/mine", response_model=list[AuditActionOut])
-def list_my_audit_actions(
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    actions = db.query(AuditAction).filter(AuditAction.responsable_id == current_user.id).all()
-    return [_finding_to_action_out(a) for a in actions]
-
-
-@router.post("/findings/{finding_id}/actions", response_model=AuditActionOut, status_code=201)
-def create_audit_action(
-    finding_id: int,
-    payload: AuditActionCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    finding = db.query(AuditFinding).filter(AuditFinding.id == finding_id).first()
-    if not finding:
-        raise HTTPException(status_code=404, detail="Constat introuvable")
-
-    grid = db.query(AuditGrid).filter(AuditGrid.id == finding.grid_id).first()
-    if not _can_access_program(db, grid.program, current_user):
-        raise HTTPException(status_code=403, detail="Accès réservé à Qualité ou au responsable désigné")
-
-    if finding.conforme:
-        raise HTTPException(status_code=400, detail="Ce constat est conforme, aucune action corrective nécessaire")
-
-    responsable = db.query(User).filter(User.email == payload.responsable_email).first()
-    if not responsable:
-        raise HTTPException(status_code=404, detail=f"Utilisateur introuvable : {payload.responsable_email}")
-
-    action = AuditAction(
-        finding_id=finding_id,
-        description=payload.description,
-        responsable_id=responsable.id,
-        echeance=payload.echeance,
-        statut="a_faire",
-    )
-    db.add(action)
-    db.commit()
-    db.refresh(action)
-
-    notify(
-        db,
-        user_id=responsable.id,
-        template_name="action_assignee",
-        context={"objet": f"Non-conformité audit : {payload.description[:50]}"},
-        lien=f"/audits/{grid.program_id}/grille",
-    )
-
-    return _finding_to_action_out(action)
-
-
 @router.get("/grids/{grid_id}/non-conformites", response_model=list[FindingOut])
 def list_non_conformites(
     grid_id: int,
@@ -543,6 +719,55 @@ def list_non_conformites(
     ]
 
 
+# =====================================================================
+# Actions correctives d'audit
+# =====================================================================
+
+@router.post("/findings/{finding_id}/actions", response_model=AuditActionOut, status_code=201)
+def create_audit_action(
+    finding_id: int,
+    payload: AuditActionCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    finding = db.query(AuditFinding).filter(AuditFinding.id == finding_id).first()
+    if not finding:
+        raise HTTPException(status_code=404, detail="Constat introuvable")
+
+    grid = db.query(AuditGrid).filter(AuditGrid.id == finding.grid_id).first()
+    if not _can_access_program(db, grid.program, current_user):
+        raise HTTPException(status_code=403, detail="Accès réservé à Qualité ou au responsable désigné")
+
+    if finding.conforme:
+        raise HTTPException(status_code=400, detail="Ce constat est conforme, aucune action corrective nécessaire")
+
+    check_email_autorise(payload.responsable_email)
+    responsable = db.query(User).filter(User.email == payload.responsable_email).first()
+    if not responsable:
+        raise HTTPException(status_code=404, detail=f"Utilisateur introuvable : {payload.responsable_email}")
+
+    action = AuditAction(
+        finding_id=finding_id,
+        description=payload.description,
+        responsable_id=responsable.id,
+        echeance=payload.echeance,
+        statut="a_faire",
+    )
+    db.add(action)
+    db.commit()
+    db.refresh(action)
+
+    notify(
+        db,
+        user_id=responsable.id,
+        template_name="action_audit_assignee",
+        context={"objet": payload.description[:60]},
+        lien="/audits/mes-actions",
+    )
+
+    return _finding_to_action_out(action)
+
+
 @router.get("/findings/{finding_id}/actions", response_model=list[AuditActionOut])
 def list_finding_actions(
     finding_id: int,
@@ -559,137 +784,3 @@ def list_finding_actions(
 
     actions = db.query(AuditAction).filter(AuditAction.finding_id == finding_id).all()
     return [_finding_to_action_out(a) for a in actions]
-
-
-@router.patch("/actions/{action_id}/status", response_model=AuditActionOut)
-def update_audit_action_status(
-    action_id: int,
-    payload: AuditActionStatusUpdate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    action = db.query(AuditAction).filter(AuditAction.id == action_id).first()
-    if not action:
-        raise HTTPException(status_code=404, detail="Action introuvable")
-
-    if action.responsable_id != current_user.id and not _is_qualite(db, current_user):
-        raise HTTPException(
-            status_code=403,
-            detail="Seul le responsable de l'action ou le service Qualité peut modifier son statut",
-        )
-
-    if payload.statut not in STATUTS_AUDIT_ACTION_VALIDES:
-        raise HTTPException(status_code=400, detail=f"Statut invalide ({', '.join(STATUTS_AUDIT_ACTION_VALIDES)})")
-
-    action.statut = payload.statut
-    db.commit()
-    db.refresh(action)
-
-    return _finding_to_action_out(action)
-
-
-@router.patch("/programs/{program_id}/close", response_model=AuditProgramOut)
-def close_audit_program(
-    program_id: int,
-    db: Session = Depends(get_db),
-    _=Depends(require_permission("audits", "manage_programs")),
-):
-    """Clôture l'audit : exige que toutes les non-conformités relevées
-    aient au moins une action corrective définie, puis verrouille le
-    rapport (plus aucune modification possible sur les grilles/constats)."""
-    program = db.query(AuditProgram).filter(AuditProgram.id == program_id).first()
-    if not program:
-        raise HTTPException(status_code=404, detail="Programme introuvable")
-
-    grids = db.query(AuditGrid).filter(AuditGrid.program_id == program_id).all()
-    for grid in grids:
-        non_conformites = (
-            db.query(AuditFinding)
-            .filter(AuditFinding.grid_id == grid.id, AuditFinding.conforme == False)  # noqa: E712
-            .all()
-        )
-        for nc in non_conformites:
-            has_action = db.query(AuditAction).filter(AuditAction.finding_id == nc.id).first()
-            if not has_action:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Une action corrective est requise pour toutes les non-conformités avant clôture (constat #{nc.id} manquant)",
-                )
-
-    program.statut = "realise"
-    program.rapport_verrouille = True
-    program.date_cloture = datetime.utcnow()
-    db.commit()
-    db.refresh(program)
-
-    return _program_to_out(program)
-
-
-@router.get("/programs/{program_id}/report/pdf")
-def generate_report(
-    program_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    from io import BytesIO
-
-    from fastapi.responses import StreamingResponse
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
-    from reportlab.lib.styles import getSampleStyleSheet
-
-    program = db.query(AuditProgram).filter(AuditProgram.id == program_id).first()
-    if not program:
-        raise HTTPException(status_code=404, detail="Programme introuvable")
-
-    if not _can_access_program(db, program, current_user):
-        raise HTTPException(status_code=403, detail="Accès réservé à Qualité ou au responsable désigné")
-
-    grids = db.query(AuditGrid).filter(AuditGrid.program_id == program_id).all()
-
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4)
-    styles = getSampleStyleSheet()
-    cible = program.service.nom if program.service else (program.processus or program.thematique)
-    elements = [
-        Paragraph(f"Rapport d'audit — {cible} ({program.annee})", styles["Title"]),
-        Spacer(1, 12),
-        Paragraph(f"Statut : {program.statut}", styles["Normal"]),
-        Spacer(1, 12),
-    ]
-
-    for grid in grids:
-        elements.append(Paragraph(grid.nom, styles["Heading2"]))
-        criteres = db.query(AuditGridCriteria).filter(AuditGridCriteria.grid_id == grid.id).all()
-        findings = {f.criteria_id: f for f in db.query(AuditFinding).filter(AuditFinding.grid_id == grid.id).all()}
-
-        data = [["Critère", "Points", "Résultat", "Classification", "Observation"]]
-        for c in criteres:
-            f = findings.get(c.id)
-            data.append([
-                c.libelle,
-                str(c.ponderation),
-                "Conforme" if f and f.conforme else "Non conforme" if f else "Non évalué",
-                f.classification if f and f.classification else "-",
-                (f.observation[:60] if f and f.observation else "-"),
-            ])
-
-        table = Table(data, repeatRows=1)
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#00543f")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTSIZE", (0, 0), (-1, -1), 8),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-        ]))
-        elements.append(table)
-        elements.append(Spacer(1, 20))
-
-    doc.build(elements)
-    buffer.seek(0)
-
-    return StreamingResponse(
-        buffer,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename=rapport_audit_{program_id}.pdf"},
-    )

@@ -2,17 +2,28 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { Plus, Trash2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import AppHeader from "@/components/AppHeader";
-import { CheckCircle2 } from "lucide-react";
-
-interface DocumentDetail {
-  id: number;
-  intitule: string;
-  type_document: string;
-  statut: string;
-  contenu: string | null;
-}
+import BackButton from "@/components/BackButton";
+import DocumentSheet, {
+  DocumentHeader,
+  ProcedureTablesHaut,
+  useFiche,
+} from "@/components/documents/DocumentSheet";
+import SignaturePanel, { SignatureList } from "@/components/documents/SignaturePanel";
+import CommentsBlock from "@/components/documents/CommentsBlock";
+import QualiteBlockBanner from "@/components/documents/QualiteBlockBanner";
+import RichEditor from "@/components/documents/RichEditor";
+import {
+  TYPES_ASSOCIES,
+  statutLabel,
+  typeLabel,
+  type Comment,
+  type DocumentAssocie,
+  type DocumentDetail,
+  type Signature,
+} from "@/lib/documents";
 
 interface Template {
   id: number;
@@ -21,215 +32,306 @@ interface Template {
   contenu_structure: string;
 }
 
-interface Signature {
-  id: number;
-  user_email: string;
-  role_signataire: string;
-  nom_signature: string;
-  date: string;
-}
-
 export default function RedactionPage() {
   const params = useParams();
-  const documentId = params.id;
+  const documentId = params.id as string;
 
   const [document, setDocument] = useState<DocumentDetail | null>(null);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [signatures, setSignatures] = useState<Signature[]>([]);
+  const [comments, setComments] = useState<Comment[]>([]);
   const [contenu, setContenu] = useState("");
+  const [associes, setAssocies] = useState<DocumentAssocie[]>([]);
+  const [newAssocType, setNewAssocType] = useState(TYPES_ASSOCIES[0].value);
+  const [newAssocTitre, setNewAssocTitre] = useState("");
+  const [remarque, setRemarque] = useState("");
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [message, setMessage] = useState("");
   const [showSignPanel, setShowSignPanel] = useState(false);
-  const [nomSignature, setNomSignature] = useState("");
-  const [signPassword, setSignPassword] = useState("");
-  const [certification, setCertification] = useState(false);
+  const fiche = useFiche(documentId, `${document?.statut}-${signatures.length}`);
+
+  function templateFor(type: string, tpls: Template[] = templates): string {
+    return tpls.find((t) => t.type_document === type)?.contenu_structure ?? "";
+  }
 
   function load() {
     apiFetch(`/documents/${documentId}`)
       .then((doc: DocumentDetail) => {
         setDocument(doc);
-        apiFetch("/documents/templates").then((tpls: Template[]) => {
-          setTemplates(tpls);
-          if (doc.contenu) {
-            setContenu(doc.contenu);
-          } else {
-            const matching = tpls.find((t) => t.type_document === doc.type_document);
-            if (matching) setContenu(matching.contenu_structure);
-          }
-        });
+        setAssocies(doc.documents_associes || []);
+        apiFetch("/documents/templates")
+          .then((tpls: Template[]) => {
+            setTemplates(tpls);
+            setContenu(doc.contenu || templateFor(doc.type_document, tpls));
+          })
+          .catch(() => setContenu(doc.contenu || ""));
       })
       .catch((err) => setError(err.message));
     apiFetch(`/documents/${documentId}/signatures`).then(setSignatures).catch(() => {});
+    apiFetch(`/documents/${documentId}/comments`).then(setComments).catch(() => {});
   }
 
   useEffect(() => {
     load();
   }, [documentId]);
 
-  async function handleSave() {
+  async function action(fn: () => Promise<any>, ok: string) {
     setError("");
-    setSaved(false);
+    setMessage("");
     try {
-      await apiFetch(`/documents/${documentId}/draft`, {
-        method: "PATCH",
-        body: JSON.stringify({ contenu }),
-      });
-      setSaved(true);
-    } catch (err: any) {
-      setError(err.message);
-    }
-  }
-
-  async function handleSubmitReview() {
-    setError("");
-    try {
-      const updated = await apiFetch(`/documents/${documentId}/submit-review`, { method: "PATCH" });
-      setDocument(updated);
-      setSaved(true);
-    } catch (err: any) {
-      setError(err.message);
-    }
-  }
-
-  async function handleSign() {
-    setError("");
-    try {
-      await apiFetch(`/documents/${documentId}/sign`, {
-        method: "POST",
-        body: JSON.stringify({ nom_signature: nomSignature, password: signPassword, certification }),
-      });
-      setSaved(true);
-      setShowSignPanel(false);
-      setNomSignature("");
-      setSignPassword("");
-      setCertification(false);
+      await fn();
+      setMessage(ok);
       load();
     } catch (err: any) {
       setError(err.message);
     }
   }
 
-  if (!document) return <div className="header-bar">Chargement...</div>;
+  const saveDraft = () =>
+    apiFetch(`/documents/${documentId}/draft`, {
+      method: "PATCH",
+      body: JSON.stringify({ contenu, documents_associes: associes }),
+    });
+
+  function addAssocie() {
+    if (!newAssocTitre.trim()) return;
+    setAssocies((prev) => [
+      ...prev,
+      { type_document: newAssocType, intitule: newAssocTitre.trim(), contenu: templateFor(newAssocType) },
+    ]);
+    setNewAssocTitre("");
+  }
+
+  function updateAssocie(i: number, patch: Partial<DocumentAssocie>) {
+    setAssocies((prev) => prev.map((a, idx) => (idx === i ? { ...a, ...patch } : a)));
+  }
+
+  if (error && !document) return <div className="error" style={{ padding: "2rem" }}>{error}</div>;
+  if (!document) return <div style={{ padding: "2rem" }}>Chargement...</div>;
+
+  const estRedacteur = document.mes_roles.includes("redacteur");
+  const editable = estRedacteur && document.statut === "en_cours_redaction" && !document.verrouille;
+  const aSigne = document.mes_signatures.includes("redacteur");
 
   return (
     <>
       <AppHeader title="Rédaction" />
-      <div className="card" style={{ maxWidth: 800 }}>
-        <h2>{document.intitule}</h2>
-        <p style={{ color: "#6b7280" }}>
-          Type : {document.type_document} — Statut : {document.statut}
+      <div style={{ maxWidth: 900, margin: "1rem auto 0", padding: "0 1rem" }}>
+        <BackButton />
+      </div>
+      <div className="card" style={{ maxWidth: 900 }}>
+        <h2 style={{ marginBottom: "0.25rem" }}>{document.intitule}</h2>
+        <p style={{ color: "#6b7280", marginTop: 0 }}>
+          {typeLabel(document.type_document)} — {document.service_nom} — Statut : {statutLabel(document.statut)}
         </p>
 
-        {signatures.length > 0 && (
-          <div style={{ marginBottom: "1.5rem" }}>
-            <h3>Signatures</h3>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", marginTop: "0.75rem" }}>
-              {signatures.map((s) => (
-                <div
-                  key={s.id}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.5rem",
-                    background: "rgba(57, 181, 74, 0.08)",
-                    border: "1px solid rgba(57, 181, 74, 0.3)",
-                    borderRadius: 8,
-                    padding: "0.6rem 1rem",
-                  }}
-                >
-                  <CheckCircle2 size={20} color="#00543f" />
-                  <div>
-                    <div className="signature-badge-name">{s.nom_signature}</div>
-                    <div style={{ fontSize: "0.7rem", color: "#9ca3af" }}>
-                      {s.user_email} — {s.role_signataire} — {new Date(s.date).toLocaleString()}
+        <QualiteBlockBanner document={document} onChange={load} />
+
+        {editable ? (
+          <>
+            <DocumentHeader
+              type={document.type_document}
+              titre={fiche?.titre ?? document.intitule}
+              code={fiche?.code ?? ""}
+              version={fiche?.version ?? ""}
+              dmj={fiche?.dmj}
+            />
+            {document.type_document === "procedure" && fiche && (
+              <>
+                <p style={{ color: "#6b7280", fontSize: "0.85rem", margin: "0 0 0.25rem" }}>
+                  Les tableaux « Historique des modifications », « Validation » et « Documents associés »
+                  sont remplis automatiquement (signatures, versions, documents associés ajoutés ci-dessous).
+                </p>
+                <ProcedureTablesHaut fiche={fiche} />
+              </>
+            )}
+            <div className="field">
+              <label>
+                {document.type_document === "procedure" ? "Contenu (sections 3 à 7)" : "Contenu"}
+              </label>
+              <RichEditor value={contenu} onChange={setContenu} minHeight={520} />
+            </div>
+
+            {document.type_document === "procedure" && (
+              <div style={{ margin: "1.5rem 0" }}>
+                <h3>Documents associés à la procédure</h3>
+                <p style={{ color: "#6b7280", fontSize: "0.85rem", marginTop: 0 }}>
+                  Chaque document associé est pré-rempli avec le template adéquat.
+                </p>
+
+                {associes.map((a, i) => (
+                  <div key={i} className="card" style={{ margin: "0.75rem 0", padding: "1rem" }}>
+                    <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}>
+                      <strong>{typeLabel(a.type_document)}</strong>
+                      <input
+                        value={a.intitule}
+                        onChange={(e) => updateAssocie(i, { intitule: e.target.value })}
+                        style={{ flex: 1, minWidth: 200 }}
+                      />
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        style={{ background: "#c0392b", padding: "0.4rem 0.7rem" }}
+                        onClick={() => setAssocies((prev) => prev.filter((_, idx) => idx !== i))}
+                        aria-label="Supprimer le document associé"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                    <div style={{ marginTop: "0.75rem" }}>
+                      <RichEditor
+                        value={a.contenu}
+                        onChange={(html) => updateAssocie(i, { contenu: html })}
+                        minHeight={220}
+                      />
                     </div>
                   </div>
+                ))}
+
+                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+                  <select value={newAssocType} onChange={(e) => setNewAssocType(e.target.value)}>
+                    {TYPES_ASSOCIES.map((t) => (
+                      <option key={t.value} value={t.value}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    value={newAssocTitre}
+                    onChange={(e) => setNewAssocTitre(e.target.value)}
+                    placeholder="Intitulé du document associé"
+                    style={{ flex: 1, minWidth: 200 }}
+                  />
+                  <button type="button" className="btn-primary" onClick={addAssocie} disabled={!newAssocTitre.trim()}>
+                    <Plus size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+                    Ajouter
+                  </button>
                 </div>
-              ))}
+              </div>
+            )}
+
+            {error && <p className="error">{error}</p>}
+            {message && <p className="success">{message}</p>}
+
+            <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+              <button className="btn-primary" onClick={() => action(saveDraft, "Brouillon sauvegardé.")}>
+                Sauvegarder le brouillon
+              </button>
+              <button
+                className="btn-primary"
+                disabled={document.bloque}
+                onClick={() =>
+                  action(async () => {
+                    await saveDraft();
+                    await apiFetch(`/documents/${documentId}/submit-review`, { method: "PATCH" });
+                  }, "Document soumis pour vérification au service Qualité.")
+                }
+              >
+                Soumettre pour vérification au service Qualité
+              </button>
             </div>
-          </div>
+          </>
+        ) : (
+          <DocumentSheet
+            id={document.id}
+            type={document.type_document}
+            intitule={document.intitule}
+            contenu={document.contenu}
+            associes={document.documents_associes}
+            refreshKey={`${document.statut}-${signatures.length}`}
+          />
         )}
 
-        <div className="field">
-          <label>Contenu</label>
-          <textarea
-            value={contenu}
-            onChange={(e) => setContenu(e.target.value)}
-            rows={20}
-            style={{ fontFamily: "monospace" }}
+        {!editable && (
+          <>
+            <SignatureList titre="Signatures" items={signatures} />
+
+            {document.statut === "verification_validee" && (
+              <p style={{ color: "#00543f" }}>
+                Validé par : {document.verificateurs_ok.join(", ")}. Relisez le document : s'il est conforme,
+                soumettez-le pour signature ; sinon, envoyez une remarque au(x) vérificateur(s).
+              </p>
+            )}
+
+            {error && <p className="error">{error}</p>}
+            {message && <p className="success">{message}</p>}
+
+            {estRedacteur && document.statut === "verification_validee" && (
+              <div style={{ marginBottom: "1.5rem" }}>
+                <button
+                  className="btn-primary"
+                  disabled={document.bloque}
+                  onClick={() =>
+                    action(
+                      () => apiFetch(`/documents/${documentId}/submit-signature`, { method: "PATCH" }),
+                      "Document figé et soumis pour signature."
+                    )
+                  }
+                >
+                  Soumettre pour signature
+                </button>
+
+                <div className="field" style={{ marginTop: "1.5rem" }}>
+                  <label>Remarque pour le(s) vérificateur(s)</label>
+                  <textarea rows={3} value={remarque} onChange={(e) => setRemarque(e.target.value)} />
+                </div>
+                <button
+                  className="btn-primary"
+                  style={{ background: "#6b7280" }}
+                  disabled={!remarque.trim()}
+                  onClick={() =>
+                    action(async () => {
+                      await apiFetch(`/documents/${documentId}/back-to-verifiers`, {
+                        method: "PATCH",
+                        body: JSON.stringify({ commentaire: remarque }),
+                      });
+                      setRemarque("");
+                    }, "Remarque envoyée au(x) vérificateur(s).")
+                  }
+                >
+                  Envoyer la remarque aux vérificateurs
+                </button>
+              </div>
+            )}
+
+            {estRedacteur && document.statut === "en_signature" && !aSigne && !showSignPanel && (
+              <button className="btn-primary" disabled={document.bloque} onClick={() => setShowSignPanel(true)}>
+                Signer le document
+              </button>
+            )}
+
+            {showSignPanel && (
+              <SignaturePanel
+                titre="Signature électronique"
+                certificationTexte="Je certifie avoir vérifié le contenu de ce document et j'appose ma signature électronique en toute connaissance de cause."
+                boutonLabel="Confirmer la signature"
+                onCancel={() => setShowSignPanel(false)}
+                onConfirm={async (data) => {
+                  setError("");
+                  try {
+                    await apiFetch(`/documents/${documentId}/sign`, { method: "POST", body: JSON.stringify(data) });
+                    setShowSignPanel(false);
+                    setMessage("Signature confirmée.");
+                    load();
+                  } catch (err: any) {
+                    setError(err.message);
+                  }
+                }}
+              />
+            )}
+          </>
+        )}
+
+        <div style={{ marginTop: "2rem" }}>
+          <CommentsBlock
+            documentId={documentId}
+            comments={comments}
+            canComment={document.mes_roles.length > 0 || document.is_qualite}
+            onAdded={load}
           />
         </div>
-
-        {error && <p className="error">{error}</p>}
-        {saved && <p className="success">Action effectuée avec succès.</p>}
-
-        <button className="btn-primary" onClick={handleSave}>
-          Sauvegarder le brouillon
-        </button>
-        <button className="btn-primary" onClick={handleSubmitReview} style={{ marginLeft: "0.75rem" }}>
-          Soumettre pour vérification
-        </button>
-
-        {!showSignPanel ? (
-          <button className="btn-primary" onClick={() => setShowSignPanel(true)} style={{ marginLeft: "0.75rem" }}>
-            Signer le document
-          </button>
-        ) : null}
-
-        {showSignPanel && (
-          <div className="card" style={{ marginTop: "1rem", maxWidth: 500 }}>
-            <h3>Signature électronique</h3>
-
-            <div className="field">
-              <label>Tapez votre nom complet pour signer</label>
-              <input value={nomSignature} onChange={(e) => setNomSignature(e.target.value)} placeholder="Prénom Nom" />
-            </div>
-
-            <div className="signature-preview">
-              {nomSignature || "Votre signature apparaîtra ici"}
-            </div>
-
-            <label style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem", margin: "1rem 0" }}>
-              <input
-                type="checkbox"
-                checked={certification}
-                onChange={(e) => setCertification(e.target.checked)}
-                style={{ marginTop: "0.2rem" }}
-              />
-              <span style={{ fontSize: "0.9rem" }}>
-                Je certifie avoir vérifié le contenu de ce document et j'appose ma signature
-                électronique en toute connaissance de cause.
-              </span>
-            </label>
-
-            <div className="field">
-              <label>Confirmez votre mot de passe pour signer</label>
-              <input
-                type="password"
-                value={signPassword}
-                onChange={(e) => setSignPassword(e.target.value)}
-              />
-            </div>
-
-            <div style={{ display: "flex", gap: "0.75rem" }}>
-              <button
-                className="btn-primary"
-                onClick={handleSign}
-                disabled={!nomSignature.trim() || !certification || !signPassword}
-              >
-                Confirmer la signature
-              </button>
-              <button
-                className="btn-primary"
-                style={{ background: "#9ca3af" }}
-                onClick={() => setShowSignPanel(false)}
-              >
-                Annuler
-              </button>
-            </div>
-          </div>
-        )}
       </div>
     </>
   );
 }
+

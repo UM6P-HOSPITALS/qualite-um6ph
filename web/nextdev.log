@@ -7,11 +7,100 @@
   - Local:        http://localhost:3001
 
  ✓ Starting...
- ✓ Ready in 13.3s
+ ✓ Ready in 25.8s
  ○ Compiling /login ...
- ✓ Compiled /login in 23.5s (491 modules)
- GET /login 200 in 24015ms
- ○ Compiling /evenements/nouvelle-declaration ...
- ✓ Compiled /evenements/nouvelle-declaration in 812ms (505 modules)
- GET /evenements/nouvelle-declaration 200 in 1104ms
- GET /evenements/nouvelle-declaration 200 in 80ms
+ ✓ Compiled /login in 35.6s (491 modules)
+ GET /login 200 in 36121ms
+ ○ Compiling /documents/dashboard ...
+ ✓ Compiled /documents/dashboard in 955ms (513 modules)
+ GET /documents/dashboard 200 in 1128ms
+ ○ Compiling /audits/[programId]/grille ...
+ ✓ Compiled /audits/[programId]/grille in 553ms (519 modules)
+ GET /audits/1/grille 200 in 1410ms
+ ○ Compiling /dashboard ...
+ ✓ Compiled /dashboard in 855ms (543 modules)
+ GET /dashboard 200 in 1130ms
+ ✓ Compiled / in 367ms (506 modules)
+ GET / 200 in 529ms
+ ✓ Compiled /login in 180ms (240 modules)
+ ✓ Compiled /dashboard in 187ms (274 modules)
+ ✓ Compiled /_not-found in 427ms (563 modules)
+ GET /evenements/8 404 in 92ms
+ GET / 200 in 79ms
+ ○ Compiling /documents ...
+ ✓ Compiled /documents in 584ms (569 modules)
+ ○ Compiling /evenements/[id]/analyse ...
+ ✓ Compiled /evenements/[id]/analyse in 551ms (577 modules)
+ ✓ Compiled /documents/mes-documents in 357ms (583 modules)
+ GET / 200 in 122ms
+ ✓ Compiled /documents/nouvelle-demande in 486ms (574 modules)
+ ✓ Compiled in 273ms (574 modules)
+ ⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ ⨯ app\(protected)\documents\nouvelle-demande\page.tsx (122:20) @ serviceId
+ ⨯ ReferenceError: serviceId is not defined
+    at NouvelleDemandePage (documents/nouvelle-demande/page.tsx:246:40)
+digest: "2237016599"
+[0m [90m 120 |[39m           [33m<[39m[33mlabel[39m[33m>[39m[33mService[39m concerné[33m<[39m[33m/[39m[33mlabel[39m[33m>[39m[0m
+[0m [90m 121 |[39m           [33m<[39m[33mselect[39m[0m
+[0m[31m[1m>[22m[39m[90m 122 |[39m             value[33m=[39m{serviceId}[0m
+[0m [90m     |[39m                    [31m[1m^[22m[39m[0m
+[0m [90m 123 |[39m             onChange[33m=[39m{(e) [33m=>[39m setServiceId([33mNumber[39m(e[33m.[39mtarget[33m.[39mvalue))}[0m
+[0m [90m 124 |[39m             required[0m
+[0m [90m 125 |[39m           [33m>[39m[0m
+ GET /documents/nouvelle-demande 500 in 185ms
+ ⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ ✓ Compiled in 215ms (574 modules)
+ GET /documents/nouvelle-demande 200 in 193ms
+ ✓ Compiled in 196ms (574 modules)
+ ⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ ⨯ app\(protected)\documents\nouvelle-demande\page.tsx (161:10) @ success
+ ⨯ ReferenceError: success is not defined
+    at NouvelleDemandePage (documents/nouvelle-demande/page.tsx:335:21)
+digest: "118719701"
+[0m [90m 159 |[39m[0m
+[0m [90m 160 |[39m         {error [33m&&[39m [33m<[39m[33mp[39m className[33m=[39m[32m"error"[39m[33m>[39m{error}[33m<[39m[33m/[39m[33mp[39m[33m>[39m}[0m
+[0m[31m[1m>[22m[39m[90m 161 |[39m         {success [33m&&[39m ([0m
+[0m [90m     |[39m          [31m[1m^[22m[39m[0m
+[0m [90m 162 |[39m           [33m<[39m[33mp[39m className[33m=[39m[32m"success"[39m[33m>[39m[33mDemande[39m soumise avec succès — statut [33m:[39m en attente d[32m'examen.</p>[39m[0m
+[0m [90m 163 |[39m         )}[0m
+[0m [90m 164 |[39m[0m
+ GET /documents/nouvelle-demande 500 in 104ms
+ ⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ ✓ Compiled in 177ms (574 modules)
+ ⨯ app\(protected)\documents\nouvelle-demande\page.tsx (161:10) @ success
+ ⨯ ReferenceError: success is not defined
+    at NouvelleDemandePage (documents/nouvelle-demande/page.tsx:335:21)
+digest: "118719701"
+[0m [90m 159 |[39m[0m
+[0m [90m 160 |[39m         {error [33m&&[39m [33m<[39m[33mp[39m className[33m=[39m[32m"error"[39m[33m>[39m{error}[33m<[39m[33m/[39m[33mp[39m[33m>[39m}[0m
+[0m[31m[1m>[22m[39m[90m 161 |[39m         {success [33m&&[39m ([0m
+[0m [90m     |[39m          [31m[1m^[22m[39m[0m
+[0m [90m 162 |[39m           [33m<[39m[33mp[39m className[33m=[39m[32m"success"[39m[33m>[39m[33mDemande[39m soumise avec succès — statut [33m:[39m en attente d[32m'examen.</p>[39m[0m
+[0m [90m 163 |[39m         )}[0m
+[0m [90m 164 |[39m[0m
+ GET /documents/nouvelle-demande 500 in 202ms
+ ✓ Compiled in 176ms (574 modules)
+ ⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ ⨯ app\(protected)\documents\nouvelle-demande\page.tsx (161:10) @ success
+ ⨯ ReferenceError: success is not defined
+    at NouvelleDemandePage (documents/nouvelle-demande/page.tsx:335:21)
+digest: "118719701"
+[0m [90m 159 |[39m[0m
+[0m [90m 160 |[39m         {error [33m&&[39m [33m<[39m[33mp[39m className[33m=[39m[32m"error"[39m[33m>[39m{error}[33m<[39m[33m/[39m[33mp[39m[33m>[39m}[0m
+[0m[31m[1m>[22m[39m[90m 161 |[39m         {success [33m&&[39m ([0m
+[0m [90m     |[39m          [31m[1m^[22m[39m[0m
+[0m [90m 162 |[39m           [33m<[39m[33mp[39m className[33m=[39m[32m"success"[39m[33m>[39m[33mDemande[39m soumise avec succès — statut [33m:[39m en attente d[32m'examen.</p>[39m[0m
+[0m [90m 163 |[39m         )}[0m
+[0m [90m 164 |[39m[0m
+ GET /documents/nouvelle-demande 500 in 80ms
+ ⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ ✓ Compiled in 194ms (574 modules)
+ GET /documents/nouvelle-demande 200 in 118ms
+ GET /documents/nouvelle-demande 200 in 82ms
+ GET /documents/nouvelle-demande 200 in 62ms
+ ✓ Compiled /login in 395ms (290 modules)
+ ○ Compiling /documents/examen ...
+ ✓ Compiled /documents/examen in 1451ms (586 modules)
+ ○ Compiling /evenements/[id]/analyse ...
+ ✓ Compiled /evenements/[id]/analyse in 515ms (294 modules)
+ GET /login 200 in 669ms

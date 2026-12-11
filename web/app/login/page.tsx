@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Mail,
@@ -24,6 +24,26 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  // Le bouton Microsoft reste désactivé tant que le SSO n'est pas configuré côté backend
+  const [ssoEnabled, setSsoEnabled] = useState(false);
+
+  useEffect(() => {
+    fetch(`${API_URL}/auth/microsoft/enabled`)
+      .then((res) => (res.ok ? res.json() : { enabled: false }))
+      .then((data) => setSsoEnabled(Boolean(data.enabled)))
+      .catch(() => setSsoEnabled(false));
+  }, []);
+
+  // Erreur renvoyée par le SSO Microsoft (/login?sso_error=...)
+  useEffect(() => {
+    const ssoError = new URLSearchParams(window.location.search).get("sso_error");
+    if (ssoError) setError(ssoError);
+  }, []);
+
+  function handleMicrosoftLogin() {
+    if (!ssoEnabled) return;
+    window.location.href = `${API_URL}/auth/microsoft/login`;
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -133,7 +153,7 @@ export default function LoginPage() {
                 <Mail size={18} />
                 <input
                   type="email"
-                  placeholder="votre@um6p.ma"
+                  placeholder="votre.nom@um6p-hospitals.ma"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
@@ -177,6 +197,21 @@ export default function LoginPage() {
               <ArrowRight size={18} />
             </button>
 
+            <div className="login-divider">
+              <span>ou</span>
+            </div>
+
+            <button
+              type="button"
+              className="btn-microsoft"
+              onClick={handleMicrosoftLogin}
+              disabled={!ssoEnabled}
+              title={ssoEnabled ? undefined : "Connexion Microsoft bientôt disponible"}
+            >
+              <MicrosoftLogo />
+              Se connecter avec Microsoft
+            </button>
+
             <p className="login-footer-note">
               <ShieldCheck size={13} />
               Accès réservé au personnel autorisé. Toutes les connexions sont
@@ -186,5 +221,16 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+function MicrosoftLogo() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 21 21" aria-hidden="true">
+      <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+      <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+    </svg>
   );
 }

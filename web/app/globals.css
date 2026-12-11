@@ -743,8 +743,55 @@ body {
   }
 }
 
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin: 1.5rem 0 1.25rem;
+  color: #6b7280;
+  font-size: 0.85rem;
+}
+
+.login-divider::before,
+.login-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #d1d5db;
+}
+
+.btn-microsoft {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 0.85rem;
+  background: white;
+  color: #374151;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+}
+
+.btn-microsoft:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+.btn-microsoft:hover:not(:disabled) {
+  border-color: var(--color-shcc-main);
+  box-shadow: 0 6px 18px -8px rgba(0, 84, 63, 0.35);
+  transform: translateY(-1px);
+}
+
 .login-footer-note {
-  margin-top: 2rem;
+  margin-top: 1.25rem;
   font-size: 0.75rem;
   color: #9ca3af;
   text-align: center;
@@ -1295,4 +1342,136 @@ body {
   font-family: "Dancing Script", cursive;
   font-size: 1.3rem;
   color: var(--um6p-green-dark);
+}
+
+/* ---------------------------------------------------------------
+   Éditeur riche « comme Word » (components/documents/RichEditor)
+   --------------------------------------------------------------- */
+.rich-editor {
+  background: white;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+.rich-editor--edit {
+  border: 2px solid #00543f;
+}
+.rich-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  border-bottom: 1px solid #e5e7eb;
+  background: #f8fafc;
+  border-radius: 6px 6px 0 0;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.rich-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  min-width: 30px;
+  justify-content: center;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #374151;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.rich-btn:hover:not(:disabled) {
+  background: #e5e7eb;
+}
+.rich-btn--active {
+  background: #d1fae5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+.rich-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.rich-sep {
+  width: 1px;
+  height: 20px;
+  background: #d1d5db;
+  margin: 0 4px;
+}
+.rich-content .ProseMirror {
+  padding: 1rem 1.25rem;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  outline: none;
+  min-height: inherit;
+  color: #111827;
+}
+.rich-content .ProseMirror p {
+  margin: 0 0 0.4em;
+}
+.rich-content .ProseMirror h2 {
+  font-size: 1.05rem;
+  color: #00543f;
+  margin: 0.9em 0 0.4em;
+}
+.rich-content .ProseMirror h3 {
+  font-size: 0.98rem;
+  color: #00543f;
+  margin: 0.7em 0 0.3em;
+}
+.rich-content .ProseMirror ul,
+.rich-content .ProseMirror ol {
+  padding-left: 1.5rem;
+  margin: 0 0 0.5em;
+}
+.rich-content .ProseMirror li p {
+  margin: 0;
+}
+.rich-content .ProseMirror table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  margin: 0.6em 0;
+  overflow: hidden;
+}
+.rich-content .ProseMirror td,
+.rich-content .ProseMirror th {
+  border: 1px solid #000;
+  padding: 4px 8px;
+  vertical-align: top;
+  position: relative;
+  min-width: 2em;
+}
+.rich-content .ProseMirror th {
+  background: #f3f4f6;
+  font-weight: 700;
+  text-align: center;
+}
+.rich-content .ProseMirror td p,
+.rich-content .ProseMirror th p {
+  margin: 0;
+}
+.rich-content .ProseMirror .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 84, 63, 0.12);
+  pointer-events: none;
+}
+.rich-content .ProseMirror .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: #00543f;
+  pointer-events: none;
+}
+.rich-content .ProseMirror.resize-cursor {
+  cursor: col-resize;
+}
+.rich-content .tableWrapper {
+  overflow-x: auto;
 }

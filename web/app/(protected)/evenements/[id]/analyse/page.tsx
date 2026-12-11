@@ -88,7 +88,7 @@ export default function AnalysePage() {
             <input
               value={newAnalystEmails}
               onChange={(e) => setNewAnalystEmails(e.target.value)}
-              placeholder="ex: redacteur@um6p.ma, verificateur@um6p.ma"
+              placeholder="ex: redacteur@um6p-hospitals.ma, verificateur@um6p-hospitals.ma"
             />
           </div>
           <button className="btn-primary" onClick={handleAssignAnalysts}>

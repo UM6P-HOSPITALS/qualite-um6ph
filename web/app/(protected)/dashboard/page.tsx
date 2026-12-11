@@ -3,8 +3,13 @@
 import Link from "next/link";
 import { FileText, AlertTriangle, ClipboardCheck, BarChart3 } from "lucide-react";
 import AppHeader from "@/components/AppHeader";
+import { useIsQualite } from "@/lib/useIsQualite";
 
 export default function DashboardPage() {
+  // Qualité : les 3 modules. Responsables et personnel : gestion documentaire
+  // et événements indésirables uniquement.
+  const isQualite = useIsQualite();
+
   return (
     <>
       <AppHeader title="Accueil" />
@@ -19,15 +24,17 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <Link href="/documents/dashboard" style={{ textDecoration: "none" }}>
-            <button
-              className="btn-primary"
-              style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
-            >
-              <BarChart3 size={18} />
-              Statistiques
-            </button>
-          </Link>
+          {isQualite && (
+            <Link href="/documents/dashboard" style={{ textDecoration: "none" }}>
+              <button
+                className="btn-primary"
+                style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
+              >
+                <BarChart3 size={18} />
+                Statistiques
+              </button>
+            </Link>
+          )}
         </div>
 
         <div
@@ -79,6 +86,7 @@ export default function DashboardPage() {
             </div>
           </Link>
 
+          {isQualite && (
           <Link href="/audits" style={{ textDecoration: "none" }}>
             <div
               className="card"
@@ -98,6 +106,7 @@ export default function DashboardPage() {
               </p>
             </div>
           </Link>
+          )}
         </div>
       </div>
     </>

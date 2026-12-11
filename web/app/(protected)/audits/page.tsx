@@ -171,29 +171,29 @@ export default function AuditsPage() {
   return (
     <>
       <AppHeader title="Programme d'audits" />
-      <div style={{ maxWidth: 700, margin: "1rem auto 0" }}>
-      <BackButton />
+      <div style={{ maxWidth: 800, margin: "1rem auto 0", padding: "0 1rem" }}>
+        <BackButton />
       </div>
-      <div style={{ maxWidth: 800, margin: "2rem auto", padding: "0 1rem" }}>
+      <div style={{ maxWidth: 800, margin: "1rem auto 2rem", padding: "0 1rem" }}>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginBottom: "1.5rem", flexWrap: "wrap" }}>
-  <Link href="/audits/dashboard">
-    <button className="btn-primary" style={{ background: "#6b7280" }}>
-      Dashboard
-    </button>
-  </Link>
-  <button
-    className="btn-primary"
-    style={{ background: showCloture ? "#00543f" : "#6b7280" }}
-    onClick={() => setShowCloture(!showCloture)}
-  >
-    {showCloture ? "Voir les actifs" : "Voir les clôturés"}
-  </button>
-  <Link href="/audits/mes-actions">
-    <button className="btn-primary">
-      Mes actions d'audit
-    </button>
-  </Link>
-</div>
+          <button
+            className="btn-primary"
+            style={{ background: showCloture ? "#00543f" : "#6b7280" }}
+            onClick={() => setShowCloture(!showCloture)}
+          >
+            {showCloture ? "Voir les actifs" : "Voir les clôturés"}
+          </button>
+          <Link href="/audits/mes-actions">
+            <button className="btn-primary" style={{ background: "#6b7280" }}>
+              Mes actions d'audit
+            </button>
+          </Link>
+          <Link href="/audits/dashboard">
+            <button className="btn-primary" style={{ background: "#6b7280" }}>
+              Dashboard
+            </button>
+          </Link>
+        </div>
 
         {isQualite && (
           <div className="card">

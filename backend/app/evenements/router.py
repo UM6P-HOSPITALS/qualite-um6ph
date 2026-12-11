@@ -4,11 +4,17 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.domaine import check_email_autorise
 from app.core.models import Role, Service, User, UserRole
 from app.core.permissions import require_permission
 from app.core.security import get_current_user
 from app.core.status_engine import ObjectType, change_status, notify
-from app.evenements.models import AdverseEvent, AdverseEventAction, AdverseEventAnalysisEntry, AdverseEventAnalyst
+from app.evenements.models import (
+    AdverseEvent,
+    AdverseEventAction,
+    AdverseEventAnalysisEntry,
+    AdverseEventAnalyst,
+)
 from app.evenements.schemas import (
     ActionCreate,
     ActionOut,
@@ -28,16 +34,13 @@ PRIORITES_VALIDES = ("basse", "moyenne", "haute")
 CRITICITES_VALIDES = ("mineure", "majeure", "critique")
 STATUTS_ACTION_VALIDES = ("a_faire", "en_cours", "realisee")
 GRAVITES_VALIDES = ("mineur", "majeur", "grave")
-SIGNALEMENT_DESTINATAIRES = (
-    "Médecin Spécialiste Concerné",
-    "Surveillant",
-    "Service Qualité et Gestion des Risques",
-    "Direction Médicale",
-    "Autre",
-)
 
 router = APIRouter()
 
+
+# =====================================================================
+# Fonctions utilitaires
+# =====================================================================
 
 def _generate_numero_suivi(db: Session) -> str:
     year = datetime.utcnow().year
@@ -50,7 +53,11 @@ def _generate_numero_suivi(db: Session) -> str:
 
 
 def _event_to_out(event: AdverseEvent) -> AdverseEventOut:
-    site_nom = event.site.nom if event.site else (event.service.site.nom if event.service.site else None)
+    site_nom = (
+        event.site.nom
+        if event.site
+        else (event.service.site.nom if event.service.site else None)
+    )
 
     return AdverseEventOut(
         id=event.id,
@@ -74,6 +81,40 @@ def _event_to_out(event: AdverseEvent) -> AdverseEventOut:
         pieces_jointes=event.pieces_jointes,
     )
 
+
+def _is_qualite(db: Session, current_user: User) -> bool:
+    return (
+        db.query(Role)
+        .join(UserRole, UserRole.role_id == Role.id)
+        .filter(UserRole.user_id == current_user.id, Role.nom == "qualite")
+        .first()
+        is not None
+    )
+
+
+def _is_assigned_analyst(db: Session, event_id: int, user_id: int) -> bool:
+    return (
+        db.query(AdverseEventAnalyst)
+        .filter(AdverseEventAnalyst.event_id == event_id, AdverseEventAnalyst.user_id == user_id)
+        .first()
+        is not None
+    )
+
+
+def _check_can_analyze(db: Session, event_id: int, current_user: User):
+    if _is_qualite(db, current_user):
+        return
+    if _is_assigned_analyst(db, event_id, current_user.id):
+        return
+    raise HTTPException(
+        status_code=403,
+        detail="Seul le service Qualité ou un analyste désigné peut accéder à cette analyse",
+    )
+
+
+# =====================================================================
+# Déclaration et liste
+# =====================================================================
 
 @router.get("/", response_model=list[AdverseEventOut])
 def list_events(
@@ -140,48 +181,25 @@ def declare_event(
     direction_role = db.query(Role).filter(Role.nom == "direction_generale").first()
     notified_role_ids = [r.id for r in [qualite_role, direction_role] if r is not None]
     if notified_role_ids:
-        recipients = db.query(UserRole).filter(UserRole.role_id.in_(notified_role_ids)).all()
-        for r in recipients:
+        recipient_ids = {
+            r.user_id
+            for r in db.query(UserRole).filter(UserRole.role_id.in_(notified_role_ids)).all()
+        }
+        for uid in recipient_ids:
             notify(
                 db,
-                user_id=r.user_id,
-                template_name="nouvelle_demande",
-                context={"objet": f"Événement indésirable déclaré : {numero_suivi} ({service.nom})"},
-                lien=f"/evenements/{event.id}",
+                user_id=uid,
+                template_name="evenement_declare",
+                context={"objet": f"{numero_suivi} ({service.nom})"},
+                lien="/evenements",
             )
 
     return _event_to_out(event)
 
 
-def _is_qualite(db: Session, current_user: User) -> bool:
-    return (
-        db.query(Role)
-        .join(UserRole, UserRole.role_id == Role.id)
-        .filter(UserRole.user_id == current_user.id, Role.nom == "qualite")
-        .first()
-        is not None
-    )
-
-
-def _is_assigned_analyst(db: Session, event_id: int, user_id: int) -> bool:
-    return (
-        db.query(AdverseEventAnalyst)
-        .filter(AdverseEventAnalyst.event_id == event_id, AdverseEventAnalyst.user_id == user_id)
-        .first()
-        is not None
-    )
-
-
-def _check_can_analyze(db: Session, event_id: int, current_user: User):
-    if _is_qualite(db, current_user):
-        return
-    if _is_assigned_analyst(db, event_id, current_user.id):
-        return
-    raise HTTPException(
-        status_code=403,
-        detail="Seul le service Qualité ou un analyste désigné peut accéder à cette analyse",
-    )
-
+# =====================================================================
+# Routes à chemin fixe — DOIVENT rester avant /{event_id}
+# =====================================================================
 
 @router.get("/dashboard", response_model=DashboardEIOut)
 def get_dashboard(
@@ -275,8 +293,8 @@ def export_pdf(
     from fastapi.responses import StreamingResponse
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
     from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     events = db.query(AdverseEvent).all()
 
@@ -317,6 +335,69 @@ def export_pdf(
     )
 
 
+@router.get("/actions/mine", response_model=list[ActionOut])
+def list_my_actions(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    actions = db.query(AdverseEventAction).filter(AdverseEventAction.responsable_id == current_user.id).all()
+    return [
+        ActionOut(
+            id=a.id,
+            event_id=a.event_id,
+            description=a.description,
+            responsable_email=current_user.email,
+            echeance=a.echeance,
+            priorite=a.priorite,
+            criticite=a.criticite,
+            statut=a.statut,
+            date_creation=a.date_creation,
+        )
+        for a in actions
+    ]
+
+
+@router.patch("/actions/{action_id}/status", response_model=ActionOut)
+def update_action_status(
+    action_id: int,
+    payload: ActionStatusUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    action = db.query(AdverseEventAction).filter(AdverseEventAction.id == action_id).first()
+    if not action:
+        raise HTTPException(status_code=404, detail="Action introuvable")
+
+    if action.responsable_id != current_user.id and not _is_qualite(db, current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="Seul le responsable de l'action ou le service Qualité peut modifier son statut",
+        )
+
+    if payload.statut not in STATUTS_ACTION_VALIDES:
+        raise HTTPException(status_code=400, detail=f"Statut invalide ({', '.join(STATUTS_ACTION_VALIDES)})")
+
+    action.statut = payload.statut
+    db.commit()
+    db.refresh(action)
+
+    return ActionOut(
+        id=action.id,
+        event_id=action.event_id,
+        description=action.description,
+        responsable_email=action.responsable.email,
+        echeance=action.echeance,
+        priorite=action.priorite,
+        criticite=action.criticite,
+        statut=action.statut,
+        date_creation=action.date_creation,
+    )
+
+
+# =====================================================================
+# Détail d'un événement
+# =====================================================================
+
 @router.get("/{event_id}", response_model=AdverseEventOut)
 def get_event(
     event_id: int,
@@ -337,6 +418,8 @@ def complete_by_major(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Section « À renseigner par le major du service » — réservé à Qualité
+    ou au responsable du service concerné."""
     event = db.query(AdverseEvent).filter(AdverseEvent.id == event_id).first()
     if not event:
         raise HTTPException(status_code=404, detail="Événement introuvable")
@@ -363,6 +446,10 @@ def complete_by_major(
     return _event_to_out(event)
 
 
+# =====================================================================
+# Analyse
+# =====================================================================
+
 @router.patch("/{event_id}/assign-analysts", response_model=list[AnalystOut])
 def assign_analysts(
     event_id: int,
@@ -379,6 +466,7 @@ def assign_analysts(
         raise HTTPException(status_code=400, detail="Cet événement n'est pas au statut 'déclaré'")
 
     for email in payload.analyst_emails:
+        check_email_autorise(email)
         user = db.query(User).filter(User.email == email).first()
         if not user:
             raise HTTPException(status_code=404, detail=f"Utilisateur introuvable : {email}")
@@ -389,14 +477,13 @@ def assign_analysts(
             .first()
         )
         if not existing:
-            entry = AdverseEventAnalyst(event_id=event_id, user_id=user.id)
-            db.add(entry)
+            db.add(AdverseEventAnalyst(event_id=event_id, user_id=user.id))
 
             notify(
                 db,
                 user_id=user.id,
-                template_name="a_verifier",
-                context={"objet": f"Analyse requise : {event.numero_suivi}"},
+                template_name="analyse_requise",
+                context={"objet": event.numero_suivi},
                 lien=f"/evenements/{event_id}/analyse",
             )
 
@@ -487,6 +574,10 @@ def add_analysis_entry(
     return AnalysisEntryOut(id=entry.id, user_email=current_user.email, contenu=entry.contenu, date=entry.date)
 
 
+# =====================================================================
+# Actions correctives
+# =====================================================================
+
 @router.post("/{event_id}/actions", response_model=ActionOut, status_code=201)
 def create_action(
     event_id: int,
@@ -505,6 +596,7 @@ def create_action(
     if payload.criticite not in CRITICITES_VALIDES:
         raise HTTPException(status_code=400, detail=f"Criticité invalide ({', '.join(CRITICITES_VALIDES)})")
 
+    check_email_autorise(payload.responsable_email)
     responsable = db.query(User).filter(User.email == payload.responsable_email).first()
     if not responsable:
         raise HTTPException(status_code=404, detail=f"Utilisateur introuvable : {payload.responsable_email}")
@@ -540,7 +632,7 @@ def create_action(
         user_id=responsable.id,
         template_name="action_assignee",
         context={"objet": f"{event.numero_suivi} — {payload.description[:50]}"},
-        lien=f"/evenements/{event_id}/actions",
+        lien="/evenements/mes-actions",
     )
 
     return ActionOut(
@@ -579,64 +671,9 @@ def list_actions(
     ]
 
 
-@router.get("/actions/mine", response_model=list[ActionOut])
-def list_my_actions(
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    actions = db.query(AdverseEventAction).filter(AdverseEventAction.responsable_id == current_user.id).all()
-    return [
-        ActionOut(
-            id=a.id,
-            event_id=a.event_id,
-            description=a.description,
-            responsable_email=current_user.email,
-            echeance=a.echeance,
-            priorite=a.priorite,
-            criticite=a.criticite,
-            statut=a.statut,
-            date_creation=a.date_creation,
-        )
-        for a in actions
-    ]
-
-
-@router.patch("/actions/{action_id}/status", response_model=ActionOut)
-def update_action_status(
-    action_id: int,
-    payload: ActionStatusUpdate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    action = db.query(AdverseEventAction).filter(AdverseEventAction.id == action_id).first()
-    if not action:
-        raise HTTPException(status_code=404, detail="Action introuvable")
-
-    if action.responsable_id != current_user.id and not _is_qualite(db, current_user):
-        raise HTTPException(
-            status_code=403,
-            detail="Seul le responsable de l'action ou le service Qualité peut modifier son statut",
-        )
-
-    if payload.statut not in STATUTS_ACTION_VALIDES:
-        raise HTTPException(status_code=400, detail=f"Statut invalide ({', '.join(STATUTS_ACTION_VALIDES)})")
-
-    action.statut = payload.statut
-    db.commit()
-    db.refresh(action)
-
-    return ActionOut(
-        id=action.id,
-        event_id=action.event_id,
-        description=action.description,
-        responsable_email=action.responsable.email,
-        echeance=action.echeance,
-        priorite=action.priorite,
-        criticite=action.criticite,
-        statut=action.statut,
-        date_creation=action.date_creation,
-    )
-
+# =====================================================================
+# Évaluation d'efficacité et clôture
+# =====================================================================
 
 @router.patch("/{event_id}/evaluate-efficacite", response_model=AdverseEventOut)
 def evaluate_efficacite(

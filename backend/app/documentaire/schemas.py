@@ -3,15 +3,40 @@ from datetime import datetime
 from pydantic import BaseModel, EmailStr
 
 
+# ---------- Demandes ----------
+
+NATURES_DEMANDE = ["creation", "modification", "retrait"]
+
+TYPES_DOCUMENT = [
+    "politique",
+    "processus",
+    "tableau_de_bord",
+    "procedure",
+    "enregistrement",
+    "instruction",
+    "mode_operatoire",
+    "protocole",
+    "note_de_service",
+    "fiche",
+    "plan",
+]
+
+
 class DocumentRequestCreate(BaseModel):
     intitule: str
     nature: str
     type_document: str
     justification: str
     service_id: int
-    responsable_email: EmailStr
+    # Optionnel : par défaut, le responsable rattaché au service est utilisé.
+    responsable_email: EmailStr | None = None
+    demandeur_est_redacteur: bool = False
+    # « Vous êtes : Vérificateur » : le demandeur est proposé comme vérificateur
+    demandeur_est_verificateur: bool = False
+    redacteurs_supplementaires: list[EmailStr] = []
+    verificateur_emails: list[EmailStr] = []
     pieces_jointes: list[str] | None = None
-    document_parent_id: int | None = None  
+    document_parent_id: int | None = None
 
 
 class DocumentRequestOut(BaseModel):
@@ -35,6 +60,16 @@ class DocumentRequestPendingOut(BaseModel):
     justification: str
     demandeur_email: str
     date: datetime
+    # "qualite" : en attente du service Qualité ; "responsable" : en attente du responsable
+    etape: str
+    service_nom: str
+    responsable_email: str
+    demandeur_est_redacteur: bool
+    demandeur_est_verificateur: bool = False
+    redacteurs_proposes: list[str]
+    verificateurs_proposes: list[str]
+    # Nom affiché (« Prénom Nom ») pour chaque email proposé et le demandeur
+    noms: dict[str, str] = {}
 
     class Config:
         from_attributes = True
@@ -44,8 +79,6 @@ class DocumentAcceptRequest(BaseModel):
     redacteur_emails: list[str]
     verificateur_emails: list[str]
     approbateur_emails: list[str] = []
-    perimetre: str
-    confidentialite: str
 
 
 class DocumentRejectRequest(BaseModel):
@@ -56,10 +89,13 @@ class ServiceOut(BaseModel):
     id: int
     nom: str
     site_id: int
+    responsable_email: str | None = None
 
     class Config:
         from_attributes = True
 
+
+# ---------- Templates ----------
 
 class DocumentTemplateCreate(BaseModel):
     type_document: str
@@ -83,8 +119,17 @@ class DocumentTemplateUpdate(BaseModel):
     contenu_structure: str | None = None
 
 
+# ---------- Rédaction / détail ----------
+
+class DocumentAssocie(BaseModel):
+    type_document: str
+    intitule: str
+    contenu: str = ""
+
+
 class DraftSave(BaseModel):
     contenu: str
+    documents_associes: list[DocumentAssocie] | None = None
 
 
 class DocumentDetailOut(BaseModel):
@@ -93,16 +138,98 @@ class DocumentDetailOut(BaseModel):
     type_document: str
     statut: str
     contenu: str | None
-    perimetre: str | None
-    confidentialite: str | None
+    perimetre: str | None = None
+    confidentialite: str | None = None
     site_nom: str | None = None
+    service_nom: str | None = None
+    verrouille: bool = False
+    bloque: bool = False
+    motif_blocage: str | None = None
+    version: int = 1
+    date_diffusion: datetime | None = None
+    documents_associes: list[DocumentAssocie] = []
+    services_diffusion: list[int] = []
+    # Contexte de l'utilisateur connecté, pour piloter les boutons côté front
+    mon_email: str = ""
+    mes_roles: list[str] = []
+    # Rôles (redacteur / verificateur) pour lesquels l'utilisateur a déjà signé
+    mes_signatures: list[str] = []
+    redacteurs_ont_signe: bool = False
+    # Il reste au moins un rôle d'approbation que l'utilisateur peut exercer
+    approbation_attendue: bool = False
+    is_qualite: bool = False
+    is_approbateur: bool = False
+    redacteurs: list[str] = []
+    verificateurs: list[str] = []
+    verificateurs_ok: list[str] = []
 
     class Config:
         from_attributes = True
 
 
+# ---------- Fiche (en-tête + tableaux des modèles Word) ----------
+
+class FicheHistoriqueOut(BaseModel):
+    date: datetime | None = None
+    motif: str
+    version: str
+
+
+class FicheIntervenantOut(BaseModel):
+    nom: str
+    fonction: str = ""
+    date: datetime | None = None
+    signe: bool = False
+
+
+class FicheValidationOut(BaseModel):
+    redacteur: list[FicheIntervenantOut] = []
+    verificateur: list[FicheIntervenantOut] = []
+    approbateur: list[FicheIntervenantOut] = []
+
+
+class FicheAssocieOut(BaseModel):
+    type_document: str
+    intitule: str
+    titre: str
+    code: str
+
+
+class FicheOut(BaseModel):
+    """Données communes à l'affichage web et à l'export Word : en-tête
+    (code, version, DMJ) et tableaux remplis automatiquement."""
+
+    titre: str
+    code: str
+    version: str
+    dmj: datetime | None = None
+    historique: list[FicheHistoriqueOut] = []
+    validation: FicheValidationOut = FicheValidationOut()
+    associes: list[FicheAssocieOut] = []
+
+
+# ---------- Commentaires ----------
+
 class CommentCreate(BaseModel):
     contenu: str
+
+
+class QualiteReview(BaseModel):
+    # "renvoyer" au rédacteur ou "transmettre" aux vérificateurs
+    action: str
+    commentaire: str | None = None
+
+
+class BlockRequest(BaseModel):
+    motif: str
+
+
+class RemarqueRequest(BaseModel):
+    commentaire: str
+
+
+class PublishRequest(BaseModel):
+    service_ids: list[int] = []
 
 
 class CommentOut(BaseModel):
@@ -114,6 +241,8 @@ class CommentOut(BaseModel):
     class Config:
         from_attributes = True
 
+
+# ---------- Signatures ----------
 
 class SignatureConfirm(BaseModel):
     nom_signature: str
@@ -130,6 +259,9 @@ class SignatureOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# ---------- Validation par les directions ----------
 
 class ValidationCircuitCreate(BaseModel):
     type_document: str
@@ -160,6 +292,10 @@ class ValidationOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# ---------- Diffusion, lecture, recherche ----------
+
 class DocumentApplicableOut(BaseModel):
     id: int
     intitule: str
@@ -177,6 +313,7 @@ class ReadStatusOut(BaseModel):
     nb_total_service: int
     taux_lecture: float
 
+
 class DocumentSearchResultOut(BaseModel):
     id: int
     intitule: str
@@ -187,79 +324,35 @@ class DocumentSearchResultOut(BaseModel):
 
     class Config:
         from_attributes = True
-class TrainingCapsuleCreate(BaseModel):
-    titre: str
-    url_video: str
 
 
-class TrainingCapsuleOut(BaseModel):
+# ---------- Documents à traiter par compte ----------
+
+class DocumentToDoOut(BaseModel):
     id: int
-    titre: str
-    url_video: str
-    date_creation: datetime
-
-    class Config:
-        from_attributes = True
-
-
-class QuizQuestionCreate(BaseModel):
-    question: str
-    choix: list[str]
-    bonne_reponse_index: int
+    intitule: str
+    type_document: str
+    service_nom: str
+    statut: str
+    action_requise: str
+    lien: str
 
 
-class QuizCreate(BaseModel):
-    titre: str
-    questions: list[QuizQuestionCreate]
+# ---------- Dashboard ----------
 
-
-class QuizQuestionOut(BaseModel):
+class DocumentARevisierOut(BaseModel):
     id: int
-    question: str
-    choix: list[str]
+    intitule: str
+    service_nom: str
+    date_diffusion: datetime | None
+    date_echeance: datetime
 
-    class Config:
-        from_attributes = True
-
-
-class QuizOut(BaseModel):
-    id: int
-    titre: str
-    questions: list[QuizQuestionOut]
-
-
-class QuizAnswerSubmit(BaseModel):
-    reponses: list[int]  # index choisi, dans l'ordre des questions
-
-
-class QuizAttemptOut(BaseModel):
-    id: int
-    score: int
-    total: int
-    date: datetime
-
-    class Config:
-        from_attributes = True
-
-
-class QuizResultAnonymeOut(BaseModel):
-    """Résultat agrégé, sans identité — pour Qualité."""
-    score: int
-    total: int
-    date: datetime
-
-
-class AttendanceListCreate(BaseModel):
-    participant_emails: list[str]
-
-
-class AttendanceListOut(BaseModel):
-    id: int
-    date_creation: datetime
-    nb_participants: int
 
 class DashboardOut(BaseModel):
-    docs_en_attente_validation: int
-    docs_a_reviser_bientot: int
+    procedures_en_redaction: int
+    docs_en_verification: int
+    docs_en_validation: int
+    procedures_diffusees: int
+    demandes_en_attente: int
     taux_lecture_moyen: float
-    score_moyen_evaluations: float
+    procedures_a_reviser: list[DocumentARevisierOut]

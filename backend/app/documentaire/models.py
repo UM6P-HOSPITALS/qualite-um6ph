@@ -22,6 +22,14 @@ class Document(Base):
     verrouille = Column(Boolean, nullable=False, default=False)
     document_parent_id = Column(Integer, ForeignKey("documents.id"), nullable=True)
     revision_notifiee = Column(Boolean, nullable=False, default=False)
+    # Blocage par le service Qualité : tant que True, aucune transition n'est
+    # possible (le document attend l'application des remarques Qualité).
+    bloque = Column(Boolean, nullable=False, default=False)
+    motif_blocage = Column(Text, nullable=True)
+    # Services destinataires de la diffusion (ids), en plus du service propriétaire.
+    services_diffusion = Column(JSON, nullable=True)
+    # Documents associés à une procédure : [{type_document, intitule, contenu}]
+    documents_associes = Column(JSON, nullable=True)
     date_creation = Column(DateTime, default=datetime.utcnow, nullable=False)
     date_diffusion = Column(DateTime, nullable=True)
 
@@ -53,6 +61,11 @@ class DocumentRequest(Base):
     responsable_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     statut = Column(String(50), nullable=False, default="en_attente_examen")
     pieces_jointes = Column(JSON, nullable=True)
+    # Le demandeur rédige lui-même le document ?
+    demandeur_est_redacteur = Column(Boolean, nullable=False, default=False)
+    # Emails proposés à la demande, pré-remplis dans l'interface du responsable
+    redacteurs_proposes = Column(JSON, nullable=True)
+    verificateurs_proposes = Column(JSON, nullable=True)
     motif_rejet = Column(Text, nullable=True)
     date = Column(DateTime, default=datetime.utcnow, nullable=False)
 
@@ -118,6 +131,22 @@ class DocumentValidation(Base):
     date = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     document = relationship("Document")
+    user = relationship("User")
+
+
+class DocumentVerifierApproval(Base):
+    """« Valider le document » côté vérificateur : une ligne par vérificateur
+    ayant validé le contenu (avant le passage en signature). Purgé à chaque
+    retour en rédaction / vérification."""
+
+    __tablename__ = "document_verifier_approvals"
+    __table_args__ = (UniqueConstraint("document_id", "user_id", name="uq_doc_verifier_approval"),)
+
+    id = Column(Integer, primary_key=True)
+    document_id = Column(Integer, ForeignKey("documents.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    date = Column(DateTime, default=datetime.utcnow, nullable=False)
+
     user = relationship("User")
 
 

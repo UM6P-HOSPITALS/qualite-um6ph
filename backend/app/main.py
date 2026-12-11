@@ -1,8 +1,9 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.auth_router import router as auth_router
 from app.core.config import settings
+from app.core.permissions import require_qualite
 from app.core.notifications_router import router as notifications_router
 from app.core.roles_router import router as roles_router
 from app.core.scheduler import start_scheduler
@@ -35,7 +36,10 @@ app.include_router(notifications_router, prefix="/notifications", tags=["notific
 app.include_router(documentaire_router, prefix="/documents", tags=["documentaire"])
 app.include_router(evenements_router, prefix="/events", tags=["evenements"])
 app.include_router(uploads_router, tags=["uploads"])
-app.include_router(audits_router, prefix="/audits", tags=["audits"])
+# Audits & inspections : réservé au service Qualité
+app.include_router(
+    audits_router, prefix="/audits", tags=["audits"], dependencies=[Depends(require_qualite)]
+)
 
 
 @app.on_event("startup")

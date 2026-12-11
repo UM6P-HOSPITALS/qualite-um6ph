@@ -14,11 +14,21 @@ router = APIRouter()
 # Transitions autorisées par type d'objet. À enrichir au fur et à mesure
 # que chaque module métier (documentaire, evenements, audits) est codé.
 ALLOWED_TRANSITIONS: dict[ObjectType, dict[str, list[str]]] = {
-        ObjectType.document: {
+    ObjectType.document: {
+        # Demande : Qualité examine d'abord, puis le responsable du service
+        "en_attente_qualite": ["en_attente_examen", "rejetee"],
         "en_attente_examen": ["en_cours_redaction", "rejetee"],
-        "en_cours_redaction": ["en_cours_verification"],
-        "en_cours_verification": ["en_cours_redaction", "verifie"],
+        # Rédaction -> 1re vérification par Qualité
+        "en_cours_redaction": ["en_revue_qualite"],
+        "en_revue_qualite": ["en_cours_redaction", "en_cours_verification"],
+        # Vérification par le(s) vérificateur(s)
+        "en_cours_verification": ["en_cours_redaction", "verification_validee"],
+        # Le rédacteur relit : soumet à signature, ou renvoie une remarque
+        "verification_validee": ["en_signature", "en_cours_verification", "en_cours_redaction"],
+        # Document figé : signatures rédacteur(s) puis vérificateur(s)
+        "en_signature": ["verifie"],
         "verifie": ["en_attente_validation"],
+        # en_attente_validation = « en attente d'approbation » ; valide = « approuvé »
         "en_attente_validation": ["valide"],
         "valide": ["diffuse"],
         "diffuse": ["a_reviser"],
@@ -37,11 +47,35 @@ ALLOWED_TRANSITIONS: dict[ObjectType, dict[str, list[str]]] = {
 
 # Templates de notification de base. À enrichir par événement au fur et à
 # mesure des besoins réels de chaque module.
+
 TEMPLATES = {
-    "nouvelle_demande": "Une nouvelle demande a été soumise : {objet}",
+    "nouvelle_demande": "Nouvelle demande de document soumise : {objet}",
+    "demande_accordee_qualite": "Demande accordée par le service Qualité, à examiner : {objet}",
+    "revue_qualite": "Document soumis pour vérification au service Qualité : {objet}",
+    "verification_validee": "Document validé par le(s) vérificateur(s), à soumettre pour signature : {objet}",
+    "a_signer": "Document figé, votre signature est requise : {objet}",
+    "remarque_document": "Nouvelle remarque sur un document : {objet}",
+    "document_bloque": "Document bloqué par le service Qualité : {objet}",
+    "document_debloque": "Blocage levé par le service Qualité : {objet}",
+    "demande_a_examiner": "Une demande de document est à examiner : {objet}",
+    "demande_acceptee": "Votre demande a été acceptée : {objet}",
+    "demande_rejetee": "Votre demande a été rejetée : {objet}",
+    "demande_rejetee_responsable": "Demande refusée par le responsable de service : {objet}",
+    "designation_redaction": "Vous avez été désigné rédacteur : {objet}",
+    "designation_verification": "Vous avez été désigné vérificateur : {objet}",
     "a_verifier": "Un document est prêt à être vérifié : {objet}",
+    "retour_redacteur": "Un document vous est retourné avec des commentaires : {objet}",
+    "document_verifie": "Document vérifié, prêt à être soumis à validation : {objet}",
+    "validation_requise": "Votre approbation est requise : {objet}",
+    "document_valide": "Document approuvé, prêt à être diffusé : {objet}",
+    "document_diffuse": "Nouveau document diffusé : {objet}",
+    "evenement_declare": "Événement indésirable déclaré : {objet}",
+    "analyse_requise": "Votre analyse est requise : {objet}",
     "action_assignee": "Une action corrective vous a été assignée : {objet}",
+    "programme_audit_assigne": "Vous avez été désigné responsable d'un audit : {objet}",
+    "action_audit_assignee": "Une action corrective d'audit vous a été assignée : {objet}",
 }
+
 
 
 def change_status(
@@ -101,7 +135,7 @@ def notify(
     db.refresh(notification)
 
     if send_email_too and user_email:
-        send_email(to=user_email, subject=template_name, body=message)
+        send_email(to=user_email, subject=f"[QUALITE-UM6PH] {message}", body=message)
 
     return notification
 

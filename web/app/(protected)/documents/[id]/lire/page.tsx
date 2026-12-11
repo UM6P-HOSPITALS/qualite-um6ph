@@ -2,62 +2,68 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import AppHeader from "@/components/AppHeader";
-
-interface DocumentDetail {
-  id: number;
-  intitule: string;
-  type_document: string;
-  statut: string;
-  contenu: string | null;
-}
+import BackButton from "@/components/BackButton";
+import DocumentSheet from "@/components/documents/DocumentSheet";
+import { statutLabel, typeLabel, type DocumentDetail } from "@/lib/documents";
 
 export default function LirePage() {
   const params = useParams();
-  const documentId = params.id;
+  const documentId = params.id as string;
   const [document, setDocument] = useState<DocumentDetail | null>(null);
   const [error, setError] = useState("");
   const [marked, setMarked] = useState(false);
 
   useEffect(() => {
     apiFetch(`/documents/${documentId}`)
-      .then((doc) => {
+      .then((doc: DocumentDetail) => {
         setDocument(doc);
-        // Accusé de lecture automatique à l'ouverture
-        apiFetch(`/documents/${documentId}/mark-read`, { method: "POST" })
-          .then(() => setMarked(true))
-          .catch(() => {});
+        if (doc.statut === "diffuse") {
+          apiFetch(`/documents/${documentId}/mark-read`, { method: "POST" })
+            .then(() => setMarked(true))
+            .catch(() => {});
+        }
       })
       .catch((err) => setError(err.message));
   }, [documentId]);
 
-  if (!document) return <div>Chargement...</div>;
+  if (error) return <div className="error" style={{ padding: "2rem" }}>{error}</div>;
+  if (!document) return <div style={{ padding: "2rem" }}>Chargement...</div>;
 
   return (
     <>
       <AppHeader title="Lecture" />
-      <div className="card" style={{ maxWidth: 800 }}>
-        <h2>{document.intitule}</h2>
-        <p style={{ color: "#6b7280" }}>
-          Type : {document.type_document} — Statut : {document.statut}
-        </p>
-
-        <div
-          style={{
-            background: "#f9fafb",
-            border: "1px solid #e5e7eb",
-            borderRadius: 8,
-            padding: "1rem",
-            whiteSpace: "pre-wrap",
-            fontFamily: "monospace",
-          }}
-        >
-          {document.contenu || "(aucun contenu)"}
+      <div style={{ maxWidth: 900, margin: "1rem auto 0", padding: "0 1rem" }}>
+        <BackButton />
+      </div>
+      <div className="card" style={{ maxWidth: 900 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "0.75rem" }}>
+          <div>
+            <h2 style={{ margin: 0 }}>{document.intitule}</h2>
+            <p style={{ color: "#6b7280" }}>
+              {typeLabel(document.type_document)} — {document.service_nom} — Statut : {statutLabel(document.statut)}
+            </p>
+          </div>
+          {document.is_qualite && document.statut !== "diffuse" && (
+            <Link href={`/documents/${documentId}/verification`}>
+              <button className="btn-primary" style={{ background: "#6b7280", fontSize: "0.85rem" }}>
+                Gérer le document
+              </button>
+            </Link>
+          )}
         </div>
 
-        {error && <p className="error">{error}</p>}
-        {marked && <p className="success" style={{ marginTop: "1rem" }}>Lecture enregistrée.</p>}
+        <DocumentSheet
+          id={document.id}
+          type={document.type_document}
+          intitule={document.intitule}
+          contenu={document.contenu}
+          associes={document.documents_associes}
+        />
+
+        {marked && <p className="success">Lecture enregistrée.</p>}
       </div>
     </>
   );

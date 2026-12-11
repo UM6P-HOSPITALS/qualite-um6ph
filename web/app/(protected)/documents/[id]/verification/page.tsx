@@ -4,273 +4,341 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import AppHeader from "@/components/AppHeader";
-import { CheckCircle2 } from "lucide-react";
+import BackButton from "@/components/BackButton";
+import DocumentSheet from "@/components/documents/DocumentSheet";
+import SignaturePanel, { SignatureList } from "@/components/documents/SignaturePanel";
+import CommentsBlock from "@/components/documents/CommentsBlock";
+import QualiteBlockBanner from "@/components/documents/QualiteBlockBanner";
+import {
+  statutLabel,
+  typeLabel,
+  type Comment,
+  type DocumentDetail,
+  type Signature,
+} from "@/lib/documents";
 
-interface DocumentDetail {
+interface Service {
   id: number;
-  intitule: string;
-  type_document: string;
-  statut: string;
-  contenu: string | null;
-}
-
-interface Comment {
-  id: number;
-  user_email: string;
-  contenu: string;
-  date: string;
-}
-
-interface Signature {
-  id: number;
-  user_email: string;
-  role_signataire: string;
-  nom_signature: string;
-  date: string;
+  nom: string;
 }
 
 export default function VerificationPage() {
   const params = useParams();
-  const documentId = params.id;
+  const documentId = params.id as string;
 
   const [document, setDocument] = useState<DocumentDetail | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [signatures, setSignatures] = useState<Signature[]>([]);
-  const [newComment, setNewComment] = useState("");
+  const [services, setServices] = useState<Service[]>([]);
+  const [destinataires, setDestinataires] = useState<number[]>([]);
+  const [revueCommentaire, setRevueCommentaire] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [showSignPanel, setShowSignPanel] = useState(false);
-  const [nomSignature, setNomSignature] = useState("");
-  const [signPassword, setSignPassword] = useState("");
-  const [certification, setCertification] = useState(false);
+  // Contenu en cours d'édition en ligne (Qualité / vérificateur)
+  const [brouillon, setBrouillon] = useState("");
 
   function load() {
-    apiFetch(`/documents/${documentId}`).then(setDocument).catch((err) => setError(err.message));
-    apiFetch(`/documents/${documentId}/comments`).then(setComments).catch((err) => setError(err.message));
+    apiFetch(`/documents/${documentId}`)
+      .then((doc: DocumentDetail) => {
+        setDocument(doc);
+        setBrouillon(doc.contenu || "");
+      })
+      .catch((err) => setError(err.message));
+    apiFetch(`/documents/${documentId}/comments`).then(setComments).catch(() => {});
     apiFetch(`/documents/${documentId}/signatures`).then(setSignatures).catch(() => {});
   }
 
   useEffect(() => {
     load();
+    apiFetch("/documents/services").then(setServices).catch(() => {});
   }, [documentId]);
 
-  async function handleAddComment() {
-    setError("");
-    try {
-      await apiFetch(`/documents/${documentId}/comments`, {
-        method: "POST",
-        body: JSON.stringify({ contenu: newComment }),
-      });
-      setNewComment("");
-      load();
-    } catch (err: any) {
-      setError(err.message);
-    }
+  // Enregistre les modifications en ligne si besoin (aussi avant chaque action)
+  async function enregistrer() {
+    if (!document || brouillon === (document.contenu || "")) return;
+    await apiFetch(`/documents/${documentId}/contenu`, {
+      method: "PATCH",
+      body: JSON.stringify({ contenu: brouillon }),
+    });
   }
 
-  async function handleReturnToAuthor() {
+  async function action(fn: () => Promise<any>, ok: string) {
     setError("");
     setMessage("");
     try {
-      await apiFetch(`/documents/${documentId}/return-to-author`, { method: "PATCH" });
-      setMessage("Document retourné au rédacteur.");
+      if (peutModifier) await enregistrer();
+      await fn();
+      setMessage(ok);
       load();
     } catch (err: any) {
       setError(err.message);
     }
   }
 
-  async function handleSign() {
-    setError("");
-    setMessage("");
-    try {
-      await apiFetch(`/documents/${documentId}/sign`, {
-        method: "POST",
-        body: JSON.stringify({ nom_signature: nomSignature, password: signPassword, certification }),
-      });
-      setMessage("Document signé électroniquement.");
-      setShowSignPanel(false);
-      setNomSignature("");
-      setSignPassword("");
-      setCertification(false);
-      load();
-    } catch (err: any) {
-      setError(err.message);
-    }
-  }
-  async function handleSubmitValidation() {
-  setError("");
-  setMessage("");
-  try {
-    await apiFetch(`/documents/${documentId}/submit-validation`, { method: "PATCH" });
-    setMessage("Document soumis à validation.");
-    load();
-  } catch (err: any) {
-    setError(err.message);
-  }
-}
-async function handlePublish() {
-  setError("");
-  setMessage("");
-  try {
-    await apiFetch(`/documents/${documentId}/publish`, { method: "PATCH" });
-    setMessage("Document diffusé.");
-    load();
-  } catch (err: any) {
-    setError(err.message);
-  }
-}
+  const patch = (path: string, body?: unknown) =>
+    apiFetch(`/documents/${documentId}/${path}`, {
+      method: "PATCH",
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
 
-  if (!document) return <div>Chargement...</div>;
+  const estVerificateur = !!document?.mes_roles.includes("verificateur");
+  // Édition en ligne : Qualité pendant sa vérification, vérificateur pendant la sienne
+  const peutModifier =
+    !!document &&
+    !document.verrouille &&
+    ((document.statut === "en_revue_qualite" && document.is_qualite) ||
+      (document.statut === "en_cours_verification" && estVerificateur));
+  const modifie = !!document && brouillon !== (document.contenu || "");
+
+  if (error && !document) return <div className="error" style={{ padding: "2rem" }}>{error}</div>;
+  if (!document) return <div style={{ padding: "2rem" }}>Chargement...</div>;
+
+  const s = document.statut;
+  const aValide = document.verificateurs_ok.includes(document.mon_email);
+  const aSigne = document.mes_signatures.includes("verificateur");
+  const autresServices = services.filter((sv) => sv.nom !== document.service_nom);
 
   return (
     <>
       <AppHeader title="Vérification" />
-      <div className="card" style={{ maxWidth: 800 }}>
-        <h2>{document.intitule}</h2>
-        <p style={{ color: "#6b7280" }}>
-          Type : {document.type_document} — Statut : {document.statut}
+      <div style={{ maxWidth: 900, margin: "1rem auto 0", padding: "0 1rem" }}>
+        <BackButton />
+      </div>
+      <div className="card" style={{ maxWidth: 900 }}>
+        <h2 style={{ marginBottom: "0.25rem" }}>{document.intitule}</h2>
+        <p style={{ color: "#6b7280", marginTop: 0 }}>
+          {typeLabel(document.type_document)} — {document.service_nom} — Statut : {statutLabel(s)}
+        </p>
+        <p style={{ color: "#6b7280", fontSize: "0.85rem" }}>
+          Rédacteur(s) : {document.redacteurs.join(", ") || "—"} · Vérificateur(s) :{" "}
+          {document.verificateurs.join(", ") || "—"}
+          {document.verificateurs_ok.length > 0 && ` · Validé par : ${document.verificateurs_ok.join(", ")}`}
         </p>
 
-        <div
-          style={{
-            background: "#f9fafb",
-            border: "1px solid #e5e7eb",
-            borderRadius: 8,
-            padding: "1rem",
-            whiteSpace: "pre-wrap",
-            fontFamily: "monospace",
-            marginBottom: "1.5rem",
-          }}
-        >
-          {document.contenu || "(aucun contenu)"}
-        </div>
+        <QualiteBlockBanner document={document} onChange={load} />
 
-        {signatures.length > 0 && (
-          <div style={{ marginBottom: "1.5rem" }}>
-            <h3>Signatures</h3>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", marginTop: "0.75rem" }}>
-              {signatures.map((s) => (
-                <div
-                  key={s.id}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.5rem",
-                    background: "rgba(57, 181, 74, 0.08)",
-                    border: "1px solid rgba(57, 181, 74, 0.3)",
-                    borderRadius: 8,
-                    padding: "0.6rem 1rem",
-                  }}
+        {peutModifier && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+              flexWrap: "wrap",
+              background: "#ecfdf5",
+              border: "1px solid #a7f3d0",
+              borderRadius: 8,
+              padding: "0.6rem 1rem",
+              marginBottom: "1rem",
+            }}
+          >
+            <span style={{ color: "#065f46", fontSize: "0.9rem" }}>
+              Mode écriture : vous pouvez modifier le contenu du document directement ci-dessous.
+              {modifie ? " — Modifications non enregistrées" : ""}
+            </span>
+            <div style={{ display: "flex", gap: "0.5rem" }}>
+              {modifie && (
+                <button
+                  className="btn-primary"
+                  style={{ background: "#9ca3af", fontSize: "0.85rem", padding: "0.4rem 0.9rem" }}
+                  onClick={() => setBrouillon(document.contenu || "")}
                 >
-                  <CheckCircle2 size={20} color="#00543f" />
-                  <div>
-                    <div className="signature-badge-name">{s.nom_signature}</div>
-                    <div style={{ fontSize: "0.7rem", color: "#9ca3af" }}>
-                      {s.user_email} — {s.role_signataire} — {new Date(s.date).toLocaleString()}
-                    </div>
-                  </div>
-                </div>
-              ))}
+                  Annuler les modifications
+                </button>
+              )}
+              <button
+                className="btn-primary"
+                style={{ fontSize: "0.85rem", padding: "0.4rem 0.9rem" }}
+                disabled={!modifie}
+                onClick={() => action(async () => {}, "Modifications enregistrées.")}
+              >
+                Enregistrer
+              </button>
             </div>
           </div>
         )}
 
-        <h3>Commentaires</h3>
-        {comments.map((c) => (
-          <div key={c.id} style={{ marginBottom: "0.75rem", fontSize: "0.9rem" }}>
-            <strong>{c.user_email}</strong> —{" "}
-            <span style={{ color: "#9ca3af" }}>{new Date(c.date).toLocaleString()}</span>
-            <p style={{ margin: "0.25rem 0" }}>{c.contenu}</p>
-          </div>
-        ))}
+        <DocumentSheet
+          id={document.id}
+          type={document.type_document}
+          intitule={document.intitule}
+          contenu={document.contenu}
+          associes={document.documents_associes}
+          refreshKey={`${document.statut}-${signatures.length}-${document.contenu?.length ?? 0}`}
+          edition={peutModifier ? { valeur: brouillon, onChange: setBrouillon } : undefined}
+        />
 
-        <div className="field">
-          <label>Ajouter un commentaire</label>
-          <textarea value={newComment} onChange={(e) => setNewComment(e.target.value)} rows={3} />
-        </div>
-        <button className="btn-primary" onClick={handleAddComment} style={{ marginBottom: "1.5rem" }}>
-          Commenter
-        </button>
+        <SignatureList titre="Signatures" items={signatures} />
+
+        <CommentsBlock
+          documentId={documentId}
+          comments={comments}
+          canComment={document.mes_roles.length > 0 || document.is_qualite || document.is_approbateur}
+          onAdded={load}
+          aide={
+            estVerificateur
+              ? "Votre commentaire est envoyé au(x) rédacteur(s) et au service Qualité."
+              : undefined
+          }
+        />
 
         {error && <p className="error">{error}</p>}
         {message && <p className="success">{message}</p>}
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem" }}>
-  <button className="btn-primary" onClick={handleReturnToAuthor}>
-    Retourner au rédacteur
-  </button>
-
-  {!showSignPanel && (
-    <button className="btn-primary" onClick={() => setShowSignPanel(true)}>
-      Signer le document
-    </button>
-  )}
-
-  {document.statut === "verifie" && (
-    <button className="btn-primary" onClick={handleSubmitValidation}>
-      Soumettre à validation
-    </button>
-  )}
-  {document.statut === "valide" && (
-  <button className="btn-primary" onClick={handlePublish}>
-    Publier le document
-  </button>
-)}
-  </div>
-
-        {showSignPanel && (
-          <div className="card" style={{ marginTop: "1rem", maxWidth: 500 }}>
-            <h3>Signature électronique</h3>
-
+        {/* 1re vérification par le service Qualité */}
+        {s === "en_revue_qualite" && document.is_qualite && (
+          <div style={{ marginBottom: "1.5rem" }}>
+            <h3>Vérification Qualité</h3>
             <div className="field">
-              <label>Tapez votre nom complet pour signer</label>
-              <input value={nomSignature} onChange={(e) => setNomSignature(e.target.value)} placeholder="Prénom Nom" />
+              <label>Remarques (optionnel, jointes au renvoi)</label>
+              <textarea rows={3} value={revueCommentaire} onChange={(e) => setRevueCommentaire(e.target.value)} />
             </div>
-
-            <div className="signature-preview">
-              {nomSignature || "Votre signature apparaîtra ici"}
-            </div>
-
-            <label style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem", margin: "1rem 0" }}>
-              <input
-                type="checkbox"
-                checked={certification}
-                onChange={(e) => setCertification(e.target.checked)}
-                style={{ marginTop: "0.2rem" }}
-              />
-              <span style={{ fontSize: "0.9rem" }}>
-                Je certifie avoir vérifié le contenu de ce document et j'appose ma signature
-                électronique en toute connaissance de cause.
-              </span>
-            </label>
-
-            <div className="field">
-              <label>Confirmez votre mot de passe pour signer</label>
-              <input
-                type="password"
-                value={signPassword}
-                onChange={(e) => setSignPassword(e.target.value)}
-              />
-            </div>
-
-            <div style={{ display: "flex", gap: "0.75rem" }}>
+            <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
               <button
                 className="btn-primary"
-                onClick={handleSign}
-                disabled={!nomSignature.trim() || !certification || !signPassword}
+                style={{ background: "#6b7280" }}
+                onClick={() =>
+                  action(async () => {
+                    await patch("qualite-review", { action: "renvoyer", commentaire: revueCommentaire });
+                    setRevueCommentaire("");
+                  }, "Document renvoyé au rédacteur pour modification.")
+                }
               >
-                Confirmer la signature
+                Renvoyer au rédacteur
               </button>
               <button
                 className="btn-primary"
-                style={{ background: "#9ca3af" }}
-                onClick={() => setShowSignPanel(false)}
+                disabled={document.bloque}
+                onClick={() =>
+                  action(async () => {
+                    await patch("qualite-review", { action: "transmettre", commentaire: revueCommentaire });
+                    setRevueCommentaire("");
+                  }, "Document soumis aux vérificateurs — statut : en cours de vérification.")
+                }
               >
-                Annuler
+                Soumettre aux vérificateurs
               </button>
             </div>
           </div>
+        )}
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem" }}>
+          {/* Vérificateur */}
+          {estVerificateur && (s === "en_cours_verification" || s === "verification_validee") && (
+            <button
+              className="btn-primary"
+              style={{ background: "#6b7280" }}
+              onClick={() => action(() => patch("return-to-author"), "Document renvoyé au rédacteur et au service Qualité.")}
+            >
+              Retourner au rédacteur
+            </button>
+          )}
+
+          {estVerificateur && s === "en_cours_verification" && !aValide && (
+            <button
+              className="btn-primary"
+              disabled={document.bloque}
+              onClick={() =>
+                action(
+                  () => apiFetch(`/documents/${documentId}/verifier-approve`, { method: "POST" }),
+                  "Document validé — envoyé au rédacteur."
+                )
+              }
+            >
+              Valider le document
+            </button>
+          )}
+
+          {estVerificateur && s === "en_signature" && !aSigne && document.redacteurs_ont_signe && !showSignPanel && (
+            <button className="btn-primary" disabled={document.bloque} onClick={() => setShowSignPanel(true)}>
+              Signer le document
+            </button>
+          )}
+
+          {/* Qualité */}
+          {s === "verifie" && document.is_qualite && (
+            <button
+              className="btn-primary"
+              disabled={document.bloque}
+              onClick={() =>
+                action(() => patch("submit-validation"), "Document soumis pour approbation — approbateur(s) notifié(s).")
+              }
+            >
+              Soumettre pour approbation
+            </button>
+          )}
+        </div>
+
+        {estVerificateur && s === "en_signature" && !aSigne && !document.redacteurs_ont_signe && (
+          <p style={{ color: "#6b7280" }}>En attente de la signature du/des rédacteur(s) avant la vôtre.</p>
+        )}
+        {estVerificateur && s === "en_cours_verification" && aValide && (
+          <p style={{ color: "#6b7280" }}>Vous avez validé ce document — en attente des autres vérificateurs.</p>
+        )}
+
+        {s === "valide" && document.is_qualite && (
+          <div style={{ marginTop: "1rem" }}>
+            <h3>Diffusion</h3>
+            <p style={{ color: "#6b7280", fontSize: "0.85rem", marginTop: 0 }}>
+              Le document est diffusé au service {document.service_nom}. Ajoutez les autres services destinataires :
+            </p>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
+                gap: "0.5rem",
+                border: "1px solid #ccc",
+                borderRadius: 6,
+                padding: "0.75rem",
+                marginBottom: "1rem",
+              }}
+            >
+              {autresServices.map((sv) => (
+                <label key={sv.id} style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 400 }}>
+                  <input
+                    type="checkbox"
+                    checked={destinataires.includes(sv.id)}
+                    onChange={() =>
+                      setDestinataires((prev) =>
+                        prev.includes(sv.id) ? prev.filter((x) => x !== sv.id) : [...prev, sv.id]
+                      )
+                    }
+                  />
+                  {sv.nom}
+                </label>
+              ))}
+            </div>
+            <button
+              className="btn-primary"
+              disabled={document.bloque}
+              onClick={() =>
+                action(() => patch("publish", { service_ids: destinataires }), "Document diffusé.")
+              }
+            >
+              Publier le document
+            </button>
+          </div>
+        )}
+
+        {showSignPanel && (
+          <SignaturePanel
+            titre="Signature électronique"
+            certificationTexte="Je certifie avoir vérifié le contenu de ce document et j'appose ma signature électronique en toute connaissance de cause."
+            boutonLabel="Confirmer la signature"
+            onCancel={() => setShowSignPanel(false)}
+            onConfirm={async (data) => {
+              setError("");
+              try {
+                await apiFetch(`/documents/${documentId}/sign`, { method: "POST", body: JSON.stringify(data) });
+                setShowSignPanel(false);
+                setMessage("Document signé électroniquement.");
+                load();
+              } catch (err: any) {
+                setError(err.message);
+              }
+            }}
+          />
         )}
       </div>
     </>

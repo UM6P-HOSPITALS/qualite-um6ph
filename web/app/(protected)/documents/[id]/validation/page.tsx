@@ -4,15 +4,11 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import AppHeader from "@/components/AppHeader";
-import { CheckCircle2 } from "lucide-react";
-
-interface DocumentDetail {
-  id: number;
-  intitule: string;
-  type_document: string;
-  statut: string;
-  contenu: string | null;
-}
+import BackButton from "@/components/BackButton";
+import DocumentSheet from "@/components/documents/DocumentSheet";
+import SignaturePanel, { SignatureList } from "@/components/documents/SignaturePanel";
+import CommentsBlock from "@/components/documents/CommentsBlock";
+import { statutLabel, typeLabel, type Comment, type DocumentDetail, type Signature } from "@/lib/documents";
 
 interface Validation {
   id: number;
@@ -22,145 +18,100 @@ interface Validation {
   date: string;
 }
 
-export default function ValidationPage() {
+export default function ApprobationPage() {
   const params = useParams();
-  const documentId = params.id;
+  const documentId = params.id as string;
 
   const [document, setDocument] = useState<DocumentDetail | null>(null);
   const [validations, setValidations] = useState<Validation[]>([]);
+  const [signatures, setSignatures] = useState<Signature[]>([]);
+  const [comments, setComments] = useState<Comment[]>([]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [showPanel, setShowPanel] = useState(false);
-  const [nomSignature, setNomSignature] = useState("");
-  const [password, setPassword] = useState("");
-  const [certification, setCertification] = useState(false);
 
   function load() {
     apiFetch(`/documents/${documentId}`).then(setDocument).catch((err) => setError(err.message));
     apiFetch(`/documents/${documentId}/validations`).then(setValidations).catch(() => {});
+    apiFetch(`/documents/${documentId}/signatures`).then(setSignatures).catch(() => {});
+    apiFetch(`/documents/${documentId}/comments`).then(setComments).catch(() => {});
   }
 
   useEffect(() => {
     load();
   }, [documentId]);
 
-  async function handleValidate() {
-    setError("");
-    setMessage("");
-    try {
-      await apiFetch(`/documents/${documentId}/validate`, {
-        method: "POST",
-        body: JSON.stringify({ nom_signature: nomSignature, password, certification }),
-      });
-      setMessage("Document validé.");
-      setShowPanel(false);
-      setNomSignature("");
-      setPassword("");
-      setCertification(false);
-      load();
-    } catch (err: any) {
-      setError(err.message);
-    }
-  }
+  if (error && !document) return <div className="error" style={{ padding: "2rem" }}>{error}</div>;
+  if (!document) return <div style={{ padding: "2rem" }}>Chargement...</div>;
 
-  if (!document) return <div>Chargement...</div>;
+  const peutApprouver = document.statut === "en_attente_validation" && document.approbation_attendue;
 
   return (
     <>
-      <AppHeader title="Validation" />
-      <div className="card" style={{ maxWidth: 800 }}>
-        <h2>{document.intitule}</h2>
-        <p style={{ color: "#6b7280" }}>
-          Type : {document.type_document} — Statut : {document.statut}
+      <AppHeader title="Approbation" />
+      <div style={{ maxWidth: 900, margin: "1rem auto 0", padding: "0 1rem" }}>
+        <BackButton />
+      </div>
+      <div className="card" style={{ maxWidth: 900 }}>
+        <h2 style={{ marginBottom: "0.25rem" }}>{document.intitule}</h2>
+        <p style={{ color: "#6b7280", marginTop: 0 }}>
+          {typeLabel(document.type_document)} — {document.service_nom} — Statut : {statutLabel(document.statut)}
         </p>
 
-        <div
-          style={{
-            background: "#f9fafb",
-            border: "1px solid #e5e7eb",
-            borderRadius: 8,
-            padding: "1rem",
-            whiteSpace: "pre-wrap",
-            fontFamily: "monospace",
-            marginBottom: "1.5rem",
-          }}
-        >
-          {document.contenu || "(aucun contenu)"}
-        </div>
+        <DocumentSheet
+          id={document.id}
+          type={document.type_document}
+          intitule={document.intitule}
+          contenu={document.contenu}
+          associes={document.documents_associes}
+          refreshKey={`${document.statut}-${signatures.length}-${validations.length}`}
+        />
 
-        {validations.length > 0 && (
-          <div style={{ marginBottom: "1.5rem" }}>
-            <h3>Validations</h3>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", marginTop: "0.75rem" }}>
-              {validations.map((v) => (
-                <div
-                  key={v.id}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.5rem",
-                    background: "rgba(57, 181, 74, 0.08)",
-                    border: "1px solid rgba(57, 181, 74, 0.3)",
-                    borderRadius: 8,
-                    padding: "0.6rem 1rem",
-                  }}
-                >
-                  <CheckCircle2 size={20} color="#00543f" />
-                  <div>
-                    <div className="signature-badge-name">{v.nom_signature}</div>
-                    <div style={{ fontSize: "0.7rem", color: "#9ca3af" }}>
-                      {v.user_email} — {v.role_direction} — {new Date(v.date).toLocaleString()}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        <SignatureList titre="Signatures" items={signatures} />
+        <SignatureList
+          titre="Approbations"
+          items={validations.map((v) => ({ ...v, role_signataire: v.role_direction }))}
+        />
+
+        <CommentsBlock
+          documentId={documentId}
+          comments={comments}
+          canComment={document.is_approbateur || document.is_qualite}
+          onAdded={load}
+          aide="En cas de remarque, votre commentaire est envoyé au(x) vérificateur(s) et au service Qualité."
+        />
 
         {error && <p className="error">{error}</p>}
         {message && <p className="success">{message}</p>}
 
-        {!showPanel ? (
-          <button className="btn-primary" onClick={() => setShowPanel(true)}>
-            Valider le document
+        {peutApprouver && !showPanel && (
+          <button className="btn-primary" disabled={document.bloque} onClick={() => setShowPanel(true)}>
+            Approuver
           </button>
-        ) : (
-          <div className="card" style={{ marginTop: "1rem", maxWidth: 500 }}>
-            <h3>Signature de validation</h3>
-            <div className="field">
-              <label>Tapez votre nom complet pour valider</label>
-              <input value={nomSignature} onChange={(e) => setNomSignature(e.target.value)} placeholder="Prénom Nom" />
-            </div>
-            <div className="signature-preview">{nomSignature || "Votre signature apparaîtra ici"}</div>
-            <label style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem", margin: "1rem 0" }}>
-              <input
-                type="checkbox"
-                checked={certification}
-                onChange={(e) => setCertification(e.target.checked)}
-                style={{ marginTop: "0.2rem" }}
-              />
-              <span style={{ fontSize: "0.9rem" }}>
-                Je certifie avoir examiné ce document et j'autorise sa validation.
-              </span>
-            </label>
-            <div className="field">
-              <label>Confirmez votre mot de passe</label>
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
-            </div>
-            <div style={{ display: "flex", gap: "0.75rem" }}>
-              <button
-                className="btn-primary"
-                onClick={handleValidate}
-                disabled={!nomSignature.trim() || !certification || !password}
-              >
-                Confirmer la validation
-              </button>
-              <button className="btn-primary" style={{ background: "#9ca3af" }} onClick={() => setShowPanel(false)}>
-                Annuler
-              </button>
-            </div>
-          </div>
+        )}
+        {document.bloque && (
+          <p className="error">Document bloqué par le service Qualité : {document.motif_blocage}</p>
+        )}
+
+        {showPanel && (
+          <SignaturePanel
+            titre="Signature d'approbation"
+            certificationTexte="Je certifie avoir examiné ce document et j'autorise son approbation."
+            boutonLabel="Confirmer l'approbation"
+            onCancel={() => setShowPanel(false)}
+            onConfirm={async (data) => {
+              setError("");
+              setMessage("");
+              try {
+                await apiFetch(`/documents/${documentId}/validate`, { method: "POST", body: JSON.stringify(data) });
+                setShowPanel(false);
+                setMessage("Document approuvé.");
+                load();
+              } catch (err: any) {
+                setError(err.message);
+              }
+            }}
+          />
         )}
       </div>
     </>

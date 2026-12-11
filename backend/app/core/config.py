@@ -15,10 +15,24 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 480  # 8h
 
-    # Microsoft Entra ID (à remplir au ticket FEATURE-SETUP-03)
+    # Microsoft Entra ID (SSO « Se connecter avec Microsoft »)
     azure_tenant_id: str = ""
     azure_client_id: str = ""
     azure_client_secret: str = ""
+    # URL de callback déclarée dans l'App Registration Azure (Redirect URI, type Web)
+    azure_redirect_uri: str = "http://localhost:8000/auth/microsoft/callback"
+
+    # URL du front, utilisée pour rediriger après le SSO
+    frontend_url: str = "http://localhost:3000"
+
+    # Seul domaine email accepté sur la plateforme (connexion, création de
+    # compte, désignation d'intervenants).
+    domaine_email_autorise: str = "um6p-hospitals.ma"
+
+    # Boîte mail du service Qualité, notifiée à chaque nouvelle demande / approbation.
+    # Phase de test : compte de test Qualité (seed_comptes_test). À remplacer par
+    # la vraie boîte du service (variable QUALITE_SERVICE_EMAIL) en production.
+    qualite_service_email: str = "qualite@um6p-hospitals.ma"
 
     # SMTP (à remplir au ticket FEATURE-SETUP-05)
     smtp_host: str = ""
